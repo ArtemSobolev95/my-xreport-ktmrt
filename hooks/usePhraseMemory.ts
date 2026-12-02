@@ -5,6 +5,7 @@ import {
   forget as forgetPhrase,
   forgiveRejected,
   learnField,
+  learnWords,
   rememberRejected,
   rememberText,
   rememberConclusionEdit,
@@ -20,6 +21,7 @@ import {
   type SuggestStat,
   type SuggestStats,
   type TemplateMemory,
+  type WordMemory,
 } from '../lib/phraseMemory';
 
 // Память пользователя для одного шаблона (коллекция phrase_memory, одна
@@ -30,6 +32,8 @@ import {
 //   rejected — отклонённые/проигнорированные подсказки (миграция 0007);
 //   conclusion_edits / conclusion_rules — правки автозаключения врачом и
 //            сведённые из них правила (миграция 0009).
+// Плюс словарь врача (коллекция word_memory, одна запись на пользователя,
+// общая для всех шаблонов, миграция 0010) — для дописывания слов.
 // Логика — в lib/phraseMemory.ts, UI и запрос ИИ-подсказок — в pages/filler.tsx.
 //
 // Запись создаётся лениво, при первом сохранении: просто открыть шаблон —
@@ -63,6 +67,64 @@ export function usePhraseMemory(templateId: string | undefined) {
   // счётчике правок до сводки правил.
   const editThisReportRef = useRef<Set<string>>(new Set());
   const editCountedRef = useRef<Set<string>>(new Set());
+
+  // Словарь врача — отдельно от памяти шаблона.
+  const [words, setWords] = useState<WordMemory>({});
+  const wordsRef = useRef<WordMemory>({});
+  const wordsRecordIdRef = useRef<string | null>(null);
+  const wordsDirtyRef = useRef(false);
+  const wordsLoadedRef = useRef(false);
+  const wordsThisReportRef = useRef<Set<string>>(new Set());
+
+  const flushWords = useCallback(async () => {
+    const userId = pb.authStore.record?.id;
+    if (!wordsDirtyRef.current || !wordsLoadedRef.current || !userId) return;
+    wordsDirtyRef.current = false;
+    const payload = { words: wordsRef.current };
+    try {
+      if (wordsRecordIdRef.current) {
+        await pb.collection('word_memory').update(wordsRecordIdRef.current, payload);
+      } else {
+        try {
+          const rec = await pb.collection('word_memory').create({ user: userId, ...payload });
+          wordsRecordIdRef.current = rec.id;
+        } catch (createErr) {
+          // Запись уже создана из другой вкладки (уникальный индекс по user).
+          const existing = await pb.collection('word_memory').getList(1, 1, {
+            filter: pb.filter('user = {:user}', { user: userId }),
+            $autoCancel: false,
+          });
+          if (!existing.items[0]) throw createErr;
+          wordsRecordIdRef.current = existing.items[0].id;
+          await pb.collection('word_memory').update(wordsRecordIdRef.current, payload);
+        }
+      }
+    } catch (err) {
+      wordsDirtyRef.current = true;
+      console.error('[word_memory] не удалось сохранить:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    const userId = pb.authStore.record?.id;
+    if (!userId) return;
+    let cancelled = false;
+    pb.collection('word_memory')
+      .getList(1, 1, { filter: pb.filter('user = {:user}', { user: userId }), $autoCancel: false })
+      .then(res => {
+        if (cancelled) return;
+        const rec = res.items[0];
+        wordsRecordIdRef.current = rec?.id ?? null;
+        // Пока грузилось, могли выучить слова из протокола — не теряем их.
+        const loaded = (rec?.words as WordMemory) || {};
+        wordsRef.current = { ...loaded, ...wordsRef.current };
+        wordsLoadedRef.current = true;
+        setWords(wordsRef.current);
+        if (wordsDirtyRef.current) flushWords();
+      })
+      .catch(err => console.error('[word_memory] не удалось загрузить:', err));
+    return () => { cancelled = true; };
+  }, [flushWords]);
 
   const flush = useCallback(async () => {
     if (!dirtyRef.current || !templateId) return;
@@ -135,8 +197,9 @@ export function usePhraseMemory(templateId: string | undefined) {
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       flush();
+      flushWords();
     };
-  }, [flush]);
+  }, [flush, flushWords]);
 
   const commit = useCallback((next: MemoryState, immediately = false) => {
     stateRef.current = next;
@@ -176,8 +239,15 @@ export function usePhraseMemory(templateId: string | undefined) {
       if (pending !== rules.pending) conclusionRules = { ...conclusionRules, [id]: { ...rules, pending } };
       if (pending >= RULES_EVERY) rulesDue.push(id);
     }
+    let nextWords = wordsRef.current;
     for (const { id, text } of fields) {
       if (!text?.trim()) continue;
+
+      const wordsLearned = learnWords(nextWords, text, wordsThisReportRef.current, now);
+      if (wordsLearned.learned.length) {
+        wordsLearned.learned.forEach(k => wordsThisReportRef.current.add(k));
+        nextWords = wordsLearned.mem;
+      }
 
       const skip = learnedThisReportRef.current[id] || new Set<string>();
       const { mem, learned } = learnField(data[id] || {}, text, skip, now);
@@ -205,14 +275,21 @@ export function usePhraseMemory(templateId: string | undefined) {
     }
     // Сразу, без задержки: протокол часто копируют и тут же закрывают вкладку.
     if (changed) commit({ ...stateRef.current, data, recent, rejected, conclusionEdits, conclusionRules }, true);
+    if (nextWords !== wordsRef.current) {
+      wordsRef.current = nextWords;
+      setWords(nextWords);
+      wordsDirtyRef.current = true;
+      flushWords();
+    }
     return rulesDue;
-  }, [commit]);
+  }, [commit, flushWords]);
 
   const startNewReport = useCallback(() => {
     learnedThisReportRef.current = {};
     recentThisReportRef.current = new Set();
     editThisReportRef.current = new Set();
     editCountedRef.current = new Set();
+    wordsThisReportRef.current = new Set();
   }, []);
 
   // Правила заключения поля: правка врачом в окне «Выученные фразы» или
@@ -264,6 +341,7 @@ export function usePhraseMemory(templateId: string | undefined) {
 
   return {
     memory: state.data,
+    words,
     recent: state.recent,
     stats: state.stats,
     rejected: state.rejected,

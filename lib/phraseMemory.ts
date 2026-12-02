@@ -1,6 +1,6 @@
-// Память фраз пользователя — примеры его формулировок для ИИ-подсказок
-// (pb_hooks/suggest.pb.js): чистая логика без React и PocketBase, хранение
-// см. в hooks/usePhraseMemory.ts.
+// Память фраз и слов пользователя — источник подсказок при наборе
+// (suggestFromMemory ниже) и примеров для автозаключения: чистая логика
+// без React и PocketBase, хранение см. в hooks/usePhraseMemory.ts.
 //
 // Единица обучения — «фраза»: кусок текста поля между знаками-разделителями
 // (. , ; ! ? … и перевод строки). Не целые предложения: в описаниях одни и
@@ -183,41 +183,6 @@ export function selectExamples(mem: FieldMemory | undefined, textBefore: string,
     .map(x => toModelText(x.t));
 }
 
-// === Подсказка из памяти, без модели ===
-// Если начало текущей фразы однозначно продолжается одной из частых фраз
-// врача, подсказка берётся прямо из памяти: мгновенно и без запроса к ИИ.
-// Только уверенный случай: фраза использовалась не меньше MIN_USES раз и
-// весит не меньше DOMINANCE от всех фраз с тем же началом; набрано не
-// меньше MIN_PREFIX символов. Иначе — null, и решает модель.
-const LOCAL_MIN_USES = 3;
-const LOCAL_MIN_PREFIX = 3;
-const LOCAL_DOMINANCE = 0.75;
-
-export function confidentPhrase(mem: FieldMemory | undefined, textBefore: string, avoid: string[] = [], now = Date.now()): string | null {
-  if (!mem) return null;
-  const parts = textBefore.split(SEPARATOR);
-  const current = parts[parts.length - 1] || '';
-  const currentKey = toKey(normalizePhrase(current));
-  if (currentKey.length < LOCAL_MIN_PREFIX || currentKey.includes(SLOT)) return null;
-  const avoidKeys = new Set(avoid.map(phraseKey));
-  let total = 0;
-  let best: { e: PhraseEntry; key: string; score: number } | null = null;
-  for (const [key, e] of Object.entries(mem)) {
-    if (key.length <= currentKey.length || !key.startsWith(currentKey)) continue;
-    const score = baseScore(e, now);
-    total += score;
-    if (!best || score > best.score) best = { e, key, score };
-  }
-  if (!best || best.e.c < LOCAL_MIN_USES || best.score < LOCAL_DOMINANCE * total) return null;
-  // Отклонённая подсказка хранится обрезанной (до числа) — сравниваем по началу.
-  const bestKey = best.key;
-  if ([...avoidKeys].some(k => k.length > currentKey.length && bestKey.startsWith(k))) return null;
-  // Дальше числа (слота) подсказка не идёт — размеры врач вводит сам.
-  const slot = best.e.t.indexOf(SLOT);
-  const phrase = slot === -1 ? best.e.t : best.e.t.slice(0, slot);
-  return phrase.trim().length > current.trim().length ? phrase : null;
-}
-
 // === Последние целые тексты поля ===
 // Фразы теряют структуру описания (порядок, связки, типичную длину), поэтому
 // модели показываем и несколько последних текстов поля целиком.
@@ -285,30 +250,6 @@ export function forgiveRejected(list: string[] | undefined, finalText: string): 
   return next.length === list.length ? list : next;
 }
 
-// === Заготовки шаблона под набранный текст ===
-// Фразы быстрых кнопок поля: в запрос — только подходящие к текущей фразе
-// (то же начало, общие слова), а не все подряд: короче запрос — быстрее и
-// дешевле ответ. При равенстве — в порядке шаблона.
-export function selectVocabulary(items: string[], textBefore: string, limit: number): string[] {
-  const parts = textBefore.split(SEPARATOR);
-  const currentKey = toKey(normalizePhrase(parts[parts.length - 1] || ''));
-  const currentWords = new Set(contentWords(currentKey));
-  const allTextWords = new Set(contentWords(toKey(normalizePhrase(textBefore))));
-  return items
-    .map((t, i) => {
-      const key = toKey(t);
-      let score = 0;
-      if (currentKey.length >= 2 && key.startsWith(currentKey)) score += 10;
-      const words = contentWords(key);
-      score += 3 * words.filter(w => currentWords.has(w)).length;
-      score += words.filter(w => allTextWords.has(w)).length;
-      return { t, score, i };
-    })
-    .sort((a, b) => b.score - a.score || a.i - b.i)
-    .slice(0, limit)
-    .map(x => x.t);
-}
-
 // === Правки автозаключения ===
 // Черновик ИИ, который врач вставил в «Заключение», и итоговый текст поля
 // при копировании протокола: из таких пар модель учится, что врач удаляет,
@@ -356,4 +297,206 @@ export function removeRule(rules: ConclusionRules, kind: 'auto' | 'manual', inde
   const next = { ...rules, [kind]: list.filter((_, i) => i !== index) };
   if (kind === 'auto') next.removed = [list[index], ...rules.removed.filter(r => r !== list[index])].slice(0, MAX_REMOVED_RULES);
   return next;
+}
+
+// === Словарь врача ===
+// Слова (в первую очередь термины), которые врач сам писал в протоколах:
+// по ним дописывается недонабранное слово, когда подходящей фразы нет.
+// Общий на все шаблоны пользователя (коллекция word_memory, миграция 0010)
+// и дополняется на лету словами из памяти фраз текущего шаблона.
+
+export interface WordEntry { t: string; c: number; u: number }
+export type WordMemory = Record<string, WordEntry>;   // слово в нижнем регистре → запись
+
+const MAX_WORDS = 6000;
+// Короткие слова быстрее напечатать, чем принять подсказку.
+const MIN_WORD_LENGTH = 5;
+const WORD = /\p{L}[\p{L}\p{N}]*(?:-[\p{L}\p{N}]+)*/gu;
+
+export const extractWords = (text: string): string[] =>
+  (text.match(WORD) || []).filter(w => w.length >= MIN_WORD_LENGTH);
+
+// Регистр слова для подсказки: как писал врач, но обычное слово в начале
+// предложения (с заглавной) в словарь идёт строчным.
+const wordForm = (w: string): string =>
+  w.length > 1 && w.slice(1) === w.slice(1).toLowerCase() ? w.charAt(0).toLowerCase() + w.slice(1) : w;
+
+// skip — слова, уже учтённые из этого же протокола.
+export function learnWords(mem: WordMemory, text: string, skip: Set<string>, now = Date.now()): { mem: WordMemory; learned: string[] } {
+  const next: WordMemory = { ...mem };
+  const learned: string[] = [];
+  for (const w of extractWords(text)) {
+    const key = w.toLowerCase();
+    if (skip.has(key) || learned.includes(key)) continue;
+    const prev = next[key];
+    next[key] = { t: wordForm(w), c: (prev?.c || 0) + 1, u: now };
+    learned.push(key);
+  }
+  if (!learned.length) return { mem, learned };
+  const keys = Object.keys(next);
+  if (keys.length <= MAX_WORDS) return { mem: next, learned };
+  const score = (e: WordEntry) => e.c * recencyWeight(e.u, now);
+  const kept = keys.sort((a, b) => score(next[b]) - score(next[a])).slice(0, MAX_WORDS);
+  return { mem: Object.fromEntries(kept.map(k => [k, next[k]])), learned };
+}
+
+// Словарь для подсказок в поле: общий словарь + слова из памяти фраз и
+// последних текстов шаблона; слова этого же поля весят больше.
+export function buildLexicon(global: WordMemory, template: TemplateMemory, recent: RecentTexts, fieldId: string): Map<string, { t: string; w: number }> {
+  const lex = new Map<string, { t: string; w: number }>();
+  const add = (word: string, weight: number) => {
+    const key = word.toLowerCase();
+    const cur = lex.get(key);
+    if (cur) cur.w += weight;
+    else lex.set(key, { t: wordForm(word), w: weight });
+  };
+  for (const [key, e] of Object.entries(global)) {
+    const cur = lex.get(key);
+    if (cur) cur.w += e.c; else lex.set(key, { t: e.t, w: e.c });
+  }
+  for (const [id, mem] of Object.entries(template)) {
+    const k = id === fieldId ? 3 : 1;
+    for (const e of Object.values(mem)) for (const w of extractWords(e.t)) add(w, k * e.c);
+  }
+  for (const [id, texts] of Object.entries(recent)) {
+    const k = id === fieldId ? 3 : 1;
+    for (const t of texts) for (const w of extractWords(t)) add(w, k);
+  }
+  return lex;
+}
+
+// === Подсказка из памяти ===
+// Подсказывается только то, что врач уже писал сам:
+//   1) продолжение выученной фразы поля — целиком или с середины (набранный
+//      хвост текста совпадает с началом фразы или с её частью от начала
+//      слова);
+//   2) в начале новой фразы — фраза, которая обычно идёт после предыдущей;
+//   3) иначе — дописывание недонабранного слова из словаря врача (если
+//      формы слова расходятся — только общая часть: «неоднородн…»).
+// Нет подходящего — null: лучше ничего, чем случайная подсказка.
+
+// Набранный хвост должен быть достаточно содержательным, чтобы совпадение
+// с серединой фразы что-то значило.
+const MIN_TAIL_LETTERS = 4;
+const MIN_WORD_PREFIX = 3;
+// Следующая фраза без набранного начала — только если она устойчиво идёт
+// после предыдущей.
+const NEXT_MIN_COUNT = 2;
+const NEXT_DOMINANCE = 0.6;
+const WORD_DOMINANCE = 0.7;
+
+export interface MemorySuggestion { text: string; source: 'memory' | 'words' }
+
+const letters = (s: string) => (s.match(/\p{L}/gu) || []).length;
+
+export function suggestFromMemory(
+  mem: FieldMemory | undefined,
+  lexicon: Map<string, { t: string; w: number }>,
+  textBefore: string,
+  avoid: string[] = [],
+  now = Date.now(),
+): MemorySuggestion | null {
+  const parts = textBefore.split(SEPARATOR);
+  const currentRaw = parts[parts.length - 1] || '';
+  const current = toKey(normalizePhrase(currentRaw));
+  const completed = parts.slice(0, -1).map(p => toKey(normalizePhrase(p))).filter(Boolean);
+  const present = new Set(completed);
+  const prevKey = completed.length ? completed[completed.length - 1] : '';
+  const avoidSet = new Set(avoid.map(a => a.toLowerCase()));
+  const isAvoided = (ghost: string) => avoidSet.has(suggestedPhrase(textBefore, ghost).toLowerCase());
+  // Дальше числа (слота) подсказка не идёт — размеры врач вводит сам.
+  const untilSlot = (s: string) => { const i = s.indexOf(SLOT); return i === -1 ? s : s.slice(0, i); };
+
+  // 1) Продолжение фразы. Хвосты набранного — от всей текущей фразы до
+  // последнего слова; чем длиннее совпавший хвост, тем надёжнее.
+  if (mem && current) {
+    const wordStarts = [0];
+    for (let i = 1; i < current.length; i++) if (current[i - 1] === ' ' && current[i] !== ' ') wordStarts.push(i);
+    for (const start of wordStarts) {
+      const tail = current.slice(start);
+      if (tail.includes(SLOT)) continue;
+      const fromPhraseStart = start === 0;
+      if (letters(tail) < (fromPhraseStart ? MIN_WORD_PREFIX : MIN_TAIL_LETTERS)) break;
+      const candidates: { cont: string; score: number }[] = [];
+      for (const [key, e] of Object.entries(mem)) {
+        if (present.has(key)) continue;
+        // С начала фразы или с середины — но только от начала слова.
+        const mid = key.indexOf(' ' + tail);
+        const at = key.startsWith(tail) ? 0 : mid === -1 ? -1 : mid + 1;
+        if (at === -1) continue;
+        // Совпадение с середины фразы засчитывается, только если набрано
+        // больше одного слова или одно — но длинное.
+        if (at > 0 && !tail.includes(' ') && letters(tail) < 6) continue;
+        const cont = untilSlot(e.t.slice(at + tail.length));
+        if (!cont.trim()) continue;
+        let score = baseScore(e, now) * (1 + 2 * (e.p?.[prevKey] || 0));
+        if (at === 0 && fromPhraseStart) score *= 3;
+        candidates.push({ cont, score });
+      }
+      candidates.sort((a, b) => b.score - a.score);
+      for (const c of candidates) {
+        const ghost = toGhostFromMemory(textBefore, c.cont);
+        if (ghost && !isAvoided(ghost)) return { text: ghost, source: 'memory' };
+      }
+      if (candidates.length) break;
+    }
+  }
+
+  // 2) Начало новой фразы: обычно следующая за предыдущей.
+  if (mem && !current && completed.length > 0) {
+    let total = 0;
+    let best: { e: PhraseEntry; n: number } | null = null;
+    for (const [key, e] of Object.entries(mem)) {
+      const n = e.p?.[prevKey] || 0;
+      if (!n || present.has(key)) continue;
+      total += n;
+      if (!best || n > best.n) best = { e, n };
+    }
+    if (best && best.n >= NEXT_MIN_COUNT && best.n >= NEXT_DOMINANCE * total) {
+      // После точки — с заглавной, после запятой — строчной.
+      const afterPeriod = /[.!?…\n]\s*$/.test(textBefore);
+      const text = untilSlot(afterPeriod ? best.e.t.charAt(0).toUpperCase() + best.e.t.slice(1) : best.e.t);
+      const ghost = toGhostFromMemory(textBefore, text);
+      if (ghost && !isAvoided(ghost)) return { text: ghost, source: 'memory' };
+    }
+  }
+
+  // 3) Дописать слово из словаря врача.
+  const partial = (textBefore.match(/\p{L}[\p{L}\p{N}-]*$/u) || [''])[0];
+  const charBefore = textBefore[textBefore.length - partial.length - 1] || '';
+  if (partial.length >= MIN_WORD_PREFIX && !/[\p{N}]/u.test(charBefore)) {
+    const p = partial.toLowerCase();
+    const matches = [...lexicon.entries()].filter(([k]) => k.length >= p.length + 2 && k.startsWith(p));
+    // Набранное уже само слово из словаря — дописываем, только если более
+    // длинная форма встречается заметно чаще.
+    const exact = lexicon.get(p)?.w || 0;
+    if (matches.length && Math.max(...matches.map(([, v]) => v.w)) > 2 * exact) {
+      matches.sort((a, b) => b[1].w - a[1].w);
+      const total = matches.reduce((s, [, v]) => s + v.w, 0);
+      let completion: string;
+      if (matches[0][1].w >= WORD_DOMINANCE * total) {
+        completion = matches[0][1].t.slice(p.length);
+      } else {
+        // Формы расходятся — общая часть всех вариантов (не короче
+        // 2 букв сверх набранного), иначе — ничего.
+        let common = matches[0][0];
+        for (const [k] of matches) { let i = 0; while (i < common.length && common[i] === k[i]) i++; common = common.slice(0, i); }
+        completion = common.length >= p.length + 2 ? matches[0][1].t.slice(p.length, common.length) : '';
+      }
+      if (completion && !isAvoided(completion)) return { text: completion, source: 'words' };
+    }
+  }
+  return null;
+}
+
+// Стык подсказки из памяти с набранным текстом: cont — продолжение с
+// того места, где кончился набранный хвост (пробел в начале — новое слово).
+function toGhostFromMemory(textBefore: string, cont: string): string {
+  let text = cont.replace(/\s+/g, ' ');
+  const last = textBefore.slice(-1);
+  if (!textBefore || /\s/.test(last)) text = text.replace(/^\s+/, '');
+  else if (/[,;]/.test(last) && /^\S/.test(text)) text = ' ' + text;
+  else if (/[.!?…]/.test(last) && /^\S/.test(text)) text = ' ' + text;
+  text = text.replace(/\s+$/, '');
+  return /\p{L}/u.test(text) ? text : '';
 }

@@ -16,8 +16,7 @@ import { evaluateFormula } from '../lib/evaluateFormula';
 import { comparisonLine, formulaCommentKey, generateReport } from '../lib/generateReport';
 import { useAbbreviations } from '../hooks/useAbbreviations';
 import { usePhraseMemory } from '../hooks/usePhraseMemory';
-import { confidentPhrase, firstWord, isEdited, normalizeRule, rankedPhrases, removeRule, RULES_EVERY, selectExamples, selectVocabulary, suggestedPhrase, sumStats, SLOT } from '../lib/phraseMemory';
-import { toGhost } from '../lib/aiSuggest';
+import { buildLexicon, firstWord, isEdited, normalizeRule, rankedPhrases, removeRule, RULES_EVERY, selectExamples, suggestFromMemory, suggestedPhrase, sumStats, SLOT } from '../lib/phraseMemory';
 import { changePairs } from '../lib/textDiff';
 import { useDialog } from '../components/DialogProvider';
 import SelectPill from '../components/SelectPill';
@@ -120,16 +119,10 @@ const STATE_AFTER_FIELD: BuilderField = { id: STATE_AFTER_FIELD_ID, type: 'text'
 // Отступы и шрифт поля «Примечания» — общие у textarea и слоя ИИ-подсказки.
 const STATE_AFTER_TEXT_CLASS = 'px-3.5 py-2.5 text-sm';
 
-// Пауза в наборе перед запросом ИИ-подсказки: меньше — чаще запросы на
-// каждую букву, больше — подсказка заметно «опаздывает».
-const AI_SUGGEST_DELAY_MS = 350;
 // Пауза в наборе, после которой поле проверяется ИИ (опечатки, согласование):
 // ~1 с — правка появляется быстро; совсем короткая всплывала бы в каждой
 // паузе «на подумать».
 const CORRECTION_IDLE_MS = 1000;
-// Сколько выученных фраз поля нужно, чтобы перестать подмешивать в запрос
-// модели фразы быстрых кнопок (см. запрос подсказки).
-const COLD_START_PHRASES = 10;
 
 // Раскладка страницы (док слева, строки по центру) — lib/pageLayout.ts;
 // справа — панель быстрых кнопок шириной w-72 (на мобильном — всплывающая
@@ -1367,15 +1360,9 @@ const handleClearDraft = async () => {
   // Подсказка (ответ модели) засчитывается принятой один раз — даже если
   // её принимали по слову несколькими нажатиями.
   const acceptedAiGhostRef = useRef<typeof aiGhost>(null);
-  // После принятия продолжение запрашивается сразу, без паузы в наборе.
-  // Окно по времени, а не флаг «один раз»: сразу после вставки браузер
-  // переставляет курсор, эффект запроса перезапускается — флаг успевал
-  // сброситься, и запрос уходил с обычной паузой.
-  const justAcceptedAtRef = useRef(0);
   const acceptGhost = (wordOnly: boolean) => {
     if (!ghost) return;
     const { fieldId, pos } = ghost;
-    justAcceptedAtRef.current = performance.now();
     if (aiGhost && acceptedAiGhostRef.current !== aiGhost) {
       acceptedAiGhostRef.current = aiGhost;
       phraseMemory.recordSuggestStat(fieldId, aiGhost.model, { accepted: 1 });
@@ -2071,111 +2058,26 @@ initializeCollapsedState(record.fields);
     ]
   );
 
-  // Находки протокола (кроме поля fieldId) — контекст для ИИ-подсказки:
-  // «Раздел / Поле: значение». Нормы шаблона сюда не входят.
-  const findingsText = (fieldId: string): string =>
-    findingsRef.current
-      .filter(x => x.id !== fieldId)
-      .map(x => `${x.section ? x.section + ' / ' : ''}${x.label ? x.label + ': ' : ''}${x.value}`)
-      .join('\n')
-      .slice(0, 2500);
-
-  // Запрос подсказки у модели: после паузы в наборе (AI_SUGGEST_DELAY_MS),
-  // с кэшем по «поле + текст до курсора» и отбрасыванием устаревших ответов.
-  // 503 (ключ не настроен на сервере) — выключаем подсказки до перезагрузки.
-  const aiCacheRef = useRef<Map<string, { ghost: string; model: string }>>(new Map());
-  // Находки (объявлены ниже, useMemo findings) — для запроса подсказки.
-  const findingsRef = useRef<{ id: string; section: string; label: string; value: string }[]>([]);
-  const aiRequestSeqRef = useRef(0);
-  const aiDisabledRef = useRef(false);
-  useEffect(() => {
-    const immediate = performance.now() - justAcceptedAtRef.current < 300;
-    if (!ghostContext || aiDisabledRef.current || ghost) return;
-    const { field, fieldId, textBefore } = ghostContext;
-
-    const cacheKey = fieldId + '\u0000' + textBefore;
-    const cached = aiCacheRef.current.get(cacheKey);
-    if (cached !== undefined) {
-      setAiGhost({ fieldId, textBefore, ...cached });
-      if (cached.ghost) phraseMemory.recordSuggestStat(fieldId, cached.model, { shown: 1 });
-      return;
-    }
-
-    const seq = ++aiRequestSeqRef.current;
-
-    // Частая фраза врача однозначно продолжает набранное — подсказка из
-    // памяти, без запроса к модели (в статистике — модель «memory»).
-    const local = confidentPhrase(phraseMemory.memory[fieldId], textBefore, phraseMemory.rejected[fieldId]);
-    const localGhost = local ? toGhost(textBefore, local) : '';
-    if (localGhost) {
-      aiCacheRef.current.set(cacheKey, { ghost: localGhost, model: 'memory' });
-      setAiGhost({ fieldId, textBefore, ghost: localGhost, model: 'memory' });
-      phraseMemory.recordSuggestStat(fieldId, 'memory', { requests: 1, shown: 1 });
-      return;
-    }
-
-    const timer = setTimeout(async () => {
-      justAcceptedAtRef.current = 0;
-      // Контекст для персонализации: фразы пользователя, отобранные под
-      // набранный текст; последние целые тексты поля; заготовки шаблона.
-      // Норма (placeholder) — всегда. Фразы быстрых кнопок — только пока у
-      // поля мало выученных фраз (холодный старт): потом это дублирование —
-      // кнопки быстрее вставить хоткеем, чем ждать их в подсказке, а те,
-      // что пользователь реально вставляет, и так попадают в память фраз.
-      const isColdStart = Object.keys(phraseMemory.memory[fieldId] || {}).length < COLD_START_PHRASES;
-      const vocabulary = [
-        ...(field.placeholder ? [field.placeholder] : []),
-        ...(isColdStart
-          ? selectVocabulary((field.quickButtons || []).flatMap(g => g.phrases || []).filter(Boolean), textBefore, 15)
-          : []),
-      ];
-      const startedAt = performance.now();
-      try {
-        const res = await pb.send<{ text: string; model?: string }>('/api/suggest', {
-          method: 'POST',
-          body: {
-            textBefore,
-            fieldLabel: field.label || '',
-            templateTitle: template?.title || '',
-            isConclusion: field.type === 'conclusion',
-            // Меньше, но точнее: фразы отобраны под набранный текст, а
-            // структуру описания показывают 3 последних текста поля.
-            examples: selectExamples(phraseMemory.memory[fieldId], textBefore, 20),
-            recent: (phraseMemory.recent[fieldId] || []).slice(0, 3),
-            vocabulary,
-            avoid: (phraseMemory.rejected[fieldId] || []).slice(0, 10),
-            // Только находки — то, что врач изменил относительно нормы, а не
-            // весь протокол с нормами: короче и по делу. «Заключению» —
-            // все находки, остальным полям — находки других полей, чтобы им
-            // не противоречить.
-            context: field.type === 'conclusion' ? '' : findingsText(fieldId),
-            findings: field.type === 'conclusion' ? findingsText(fieldId) : '',
-          },
-        });
-        const model = res.model || 'unknown';
-        const ghostText = toGhost(textBefore, res.text || '');
-        aiCacheRef.current.set(cacheKey, { ghost: ghostText, model });
-        if (aiCacheRef.current.size > 300) {
-          aiCacheRef.current.delete(aiCacheRef.current.keys().next().value!);
-        }
-        const isCurrent = seq === aiRequestSeqRef.current;
-        phraseMemory.recordSuggestStat(fieldId, model, {
-          requests: 1,
-          ms: Math.round(performance.now() - startedAt),
-          shown: isCurrent && ghostText ? 1 : 0,
-        });
-        if (isCurrent) setAiGhost({ fieldId, textBefore, ghost: ghostText, model });
-      } catch (err: unknown) {
-        if ((err as { status?: number })?.status === 503) aiDisabledRef.current = true;
-        else console.warn('[suggest] подсказка не получена:', err);
-      }
-    }, immediate ? 0 : AI_SUGGEST_DELAY_MS);
-
-    return () => clearTimeout(timer);
-    // phraseMemory.memory/находки читаются в момент запроса, но
-    // перезапускать ожидание из-за их изменения не нужно.
+  // Подсказка при наборе — только из памяти врача (lib/phraseMemory.ts →
+  // suggestFromMemory): его фразы этого поля, их части и слова из его
+  // словаря. Нет подходящего — подсказки нет. Модель не спрашиваем: её
+  // продолжения часто были не из лексикона врача.
+  const lexicon = useMemo(
+    () => ghostContext ? buildLexicon(phraseMemory.words, phraseMemory.memory, phraseMemory.recent, ghostContext.fieldId) : null,
+    // Словарь пересобирается при смене поля или после обучения, не на
+    // каждое нажатие.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ghostContext, ghost === null]);
+    [ghostContext?.fieldId, phraseMemory.words, phraseMemory.memory, phraseMemory.recent],
+  );
+  useEffect(() => {
+    if (!ghostContext || !lexicon || ghost) return;
+    const { fieldId, textBefore } = ghostContext;
+    const s = suggestFromMemory(phraseMemory.memory[fieldId], lexicon, textBefore, phraseMemory.rejected[fieldId]);
+    if (!s) { setAiGhost(null); return; }
+    setAiGhost({ fieldId, textBefore, ghost: s.text, model: s.source });
+    phraseMemory.recordSuggestStat(fieldId, s.source, { shown: 1 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ghostContext, ghost === null, lexicon]);
 
   const updateField = (
   fieldId: string,
@@ -2396,7 +2298,6 @@ const findings: Finding[] = useMemo(() => {
   }
   return result;
 }, [template, originalTemplate, fieldsData, deletedFieldIds]);
-findingsRef.current = findings;
 
 // === АВТОЗАКЛЮЧЕНИЕ ===
 // Alt+Z или кнопка в попапе находок: модель формулирует заключение по
@@ -2535,9 +2436,8 @@ const handleConclusionKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>, fi
 // === ИИ-ПРОВЕРКА ПРОТОКОЛА ===
 // Весь протокол одним запросом, когда он написан: сама — после паузы в
 // наборе в «Заключении» (CORRECTION_IDLE_MS), а также кнопкой в доке и
-// Alt+K. Ответ — исправления текста по полям (опечатки, согласование,
-// повторы, размеры) и замечания по смыслу (противоречия, право/лево,
-// находки без заключения). Всё — в правой панели; ничего не меняется без
+// Alt+K. Ответ — только исправления орфографии и пунктуации по полям
+// (замечаний по смыслу сервер больше не присылает). Всё — в правой панели; ничего не меняется без
 // врача. Исправление поля видно, пока текст поля тот же, что проверяли;
 // у активного поля — Alt+Enter / Esc. Протокол, который уже проверяли, не
 // отправляется повторно; отклонённое больше не предлагается.
@@ -2571,7 +2471,7 @@ const runReview = async (force = false) => {
       issues: { field: string; kind?: string; text: string }[];
     }>('/api/review', {
       method: 'POST',
-      body: { templateTitle: template.title || '', fields, report: finalPlainText, lang: 'ru' },
+      body: { templateTitle: template.title || '', fields, lang: 'ru' },
     });
     if (seq !== reviewSeqRef.current) return;
     const next: Record<string, { original: string; corrected: string }> = {};

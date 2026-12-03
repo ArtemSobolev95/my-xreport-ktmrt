@@ -6,6 +6,7 @@ import {
   forgiveRejected,
   learnField,
   learnWords,
+  renormalizeMemory,
   rememberRejected,
   rememberText,
   rememberConclusionEdit,
@@ -175,7 +176,7 @@ export function usePhraseMemory(templateId: string | undefined) {
         const rec = res.items[0];
         recordIdRef.current = rec?.id ?? null;
         const loaded: MemoryState = {
-          data: (rec?.data as TemplateMemory) || {},
+          data: renormalizeMemory((rec?.data as TemplateMemory) || {}),
           recent: (rec?.recent as RecentTexts) || {},
           stats: (rec?.stats as SuggestStats) || {},
           rejected: (rec?.rejected as RejectedTexts) || {},

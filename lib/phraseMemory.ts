@@ -43,11 +43,20 @@ const HALF_LIFE_DAYS = 60;
 
 // Число отдельно от букв: «12», «1,5», «0.8» — но не «T2» и не «С1».
 const STANDALONE_NUMBER = /(?<!\p{L})\d+(?:[.,]\d+)?(?!\p{L})/gu;
+// Размер через «х»/«×» — «12х8», «5х10х7» (кириллическая «х» — буква, и
+// без этого правила такой размер запоминался как часть фразы).
+const SIZE = /(?<![\p{L}\d])\d+(?:[.,]\d+)?(?:\s*[xхХX×*]\s*\d+(?:[.,]\d+)?)+/gu;
+// Число, слитое с единицей: «15мм», «2см».
+const NUMBER_WITH_UNIT = /(?<![\p{L}\d])\d+(?:[.,]\d+)?(?=(?:мм|см|мл|mm|cm|ml)(?!\p{L}))/giu;
+
+// Все числа и размеры — в слот: в память не попадают размеры пациентов.
+const slotNumbers = (text: string, slot: string): string =>
+  text.replace(SIZE, slot).replace(NUMBER_WITH_UNIT, slot).replace(STANDALONE_NUMBER, slot);
 // Разделители фраз. Точка/запятая перед цифрой — десятичная («1,5»), не разделитель.
 const SEPARATOR = /[;!?…\n]|[.,](?!\d)/g;
 
 export const normalizePhrase = (text: string): string =>
-  text.replace(STANDALONE_NUMBER, SLOT).replace(/\s+/g, ' ').replace(/^ /, '');
+  slotNumbers(text, SLOT).replace(/\s+/g, ' ').replace(/^ /, '');
 
 const toKey = (normalized: string): string => normalized.trim().toLowerCase();
 
@@ -127,6 +136,29 @@ export function learnField(
   return { mem: learned.length ? prune(next, now) : mem, learned };
 }
 
+// Записи, выученные до того, как размеры «12х8» стали заменяться на слот:
+// переводим их ключи в текущий вид (с объединением дублей) при загрузке.
+export function renormalizeMemory(tm: TemplateMemory): TemplateMemory {
+  let changed = false;
+  const out: TemplateMemory = {};
+  for (const [fieldId, mem] of Object.entries(tm)) {
+    const next: FieldMemory = {};
+    for (const [key, e] of Object.entries(mem)) {
+      const t = normalizePhrase(e.t).trim();
+      const k = toKey(t);
+      if (k !== key || t !== e.t) changed = true;
+      if (!isLearnable(k)) continue;
+      const prev = next[k];
+      if (!prev) { next[k] = { ...e, t }; continue; }
+      const p = { ...(prev.p || {}) };
+      for (const [ctx, n] of Object.entries(e.p || {})) p[ctx] = (p[ctx] || 0) + n;
+      next[k] = { ...prev, c: prev.c + e.c, u: Math.max(prev.u, e.u), p: pruneContexts(p) };
+    }
+    out[fieldId] = next;
+  }
+  return changed ? out : tm;
+}
+
 // Первое слово подсказки (для Ctrl/Alt+→) — вместе с пробелом перед ним.
 export const firstWord = (ghost: string): string => {
   const m = ghost.match(/^\s*\S+/);
@@ -192,7 +224,7 @@ const MAX_RECENT_PER_FIELD = 12;
 const MAX_RECENT_LENGTH = 1500;
 
 export const normalizeRecentText = (text: string): string =>
-  text.replace(STANDALONE_NUMBER, SLOT_FOR_MODEL).replace(/[ \t]+/g, ' ').trim().slice(0, MAX_RECENT_LENGTH);
+  slotNumbers(text, SLOT_FOR_MODEL).replace(/[ \t]+/g, ' ').trim().slice(0, MAX_RECENT_LENGTH);
 
 // replaceFirst — текст из того же протокола уже сохранён первым (протокол
 // скопировали повторно после правки): заменяем его, а не добавляем дубль.
@@ -385,7 +417,27 @@ const NEXT_MIN_COUNT = 2;
 const NEXT_DOMINANCE = 0.6;
 const WORD_DOMINANCE = 0.7;
 
-export interface MemorySuggestion { text: string; source: 'memory' | 'words' }
+export interface MemorySuggestion { text: string; source: 'memory' | 'words' | 'earlier' }
+
+// «(ранее» / «(ранее до» — сравнение с прошлым исследованием: подсказываем
+// размер, указанный в тексте прямо перед скобкой («очаг до 15 мм (ранее до
+// » → «15 мм»), чтобы врачу осталось поправить цифры.
+const EARLIER = /\(\s*ранее(\s+(?:до|от|около))?\s*$/iu;
+const SIZE_WITH_LEAD = /(?:(?<![\p{L}])(до|от|около)\s+)?(?<![\p{L}\d])\d+(?:[.,]\d+)?(?:\s*[xхХX×*]\s*\d+(?:[.,]\d+)?)*(?:\s*(?:мм|см|мл|mm|cm|ml|%)(?!\p{L}))?/giu;
+
+export function earlierSize(textBefore: string): string | null {
+  const m = textBefore.match(EARLIER);
+  if (!m || m.index === undefined) return null;
+  const before = textBefore.slice(0, m.index);
+  const sizes = [...before.matchAll(SIZE_WITH_LEAD)];
+  const last = sizes[sizes.length - 1];
+  if (!last) return null;
+  let size = last[0].replace(/\s+/g, ' ').trim();
+  // Предлог уже набран («(ранее до») — повторять его не нужно.
+  if (m[1] && last[1]) size = size.slice(last[1].length).trim();
+  if (!/\d/.test(size)) return null;
+  return /\s$/.test(textBefore) ? size : ' ' + size;
+}
 
 const letters = (s: string) => (s.match(/\p{L}/gu) || []).length;
 
@@ -405,7 +457,12 @@ export function suggestFromMemory(
   const avoidSet = new Set(avoid.map(a => a.toLowerCase()));
   const isAvoided = (ghost: string) => avoidSet.has(suggestedPhrase(textBefore, ghost).toLowerCase());
   // Дальше числа (слота) подсказка не идёт — размеры врач вводит сам.
-  const untilSlot = (s: string) => { const i = s.indexOf(SLOT); return i === -1 ? s : s.slice(0, i); };
+  // Цифры отдельно от букв — тоже: в старых записях памяти размеры вида
+  // «12х8» остались не заменёнными на слот.
+  const untilSlot = (s: string) => { const i = s.search(/#|(?<!\p{L})\d/u); return i === -1 ? s : s.slice(0, i); };
+
+  const earlier = earlierSize(textBefore);
+  if (earlier) return { text: earlier, source: 'earlier' };
 
   // 1) Продолжение фразы. Хвосты набранного — от всей текущей фразы до
   // последнего слова; чем длиннее совпавший хвост, тем надёжнее.

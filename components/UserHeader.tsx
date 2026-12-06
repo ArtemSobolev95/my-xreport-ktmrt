@@ -1,6 +1,7 @@
 'use client';
 import pb from '../lib/pocketbase';
-import { LogOut, User } from 'lucide-react';
+import Image from 'next/image';
+import { LogOut } from 'lucide-react';
 import { ReactNode } from 'react';
 
 interface UserHeaderProps {
@@ -22,9 +23,7 @@ export default function UserHeader({ children }: UserHeaderProps) {
       
       {/* Левая часть */}
       <div className="flex items-center gap-3">
-        <div className="w-8 h-8 bg-amber-400/10 rounded-2xl flex items-center justify-center text-amber-400">
-          <User size={24} />
-        </div>
+        <Image src="/icon-192.png" alt="" width={32} height={32} className="w-8 h-8 shrink-0" priority />
         <span className="font-semibold text-white tracking-tight text-sm hidden sm:block">
           Smart Reporting
         </span>

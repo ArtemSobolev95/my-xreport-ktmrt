@@ -98,7 +98,7 @@ routerAdd("POST", "/api/review", (e) => {
         // цифрами или заглавной не в начале — позвонки и сегменты «Th12»,
         // «L5-S1», «C2», режимы «T2».
         const isAbbreviation = (firstWord.length >= 2 && firstWord === firstWord.toUpperCase() && /\p{L}/u.test(firstWord)) ||
-            /\d/.test(firstWord) || /^\p{L}+\p{Lu}/u.test(firstWord) || /^(C|Co|Th|T|L|S)(?![a-z])/.test(text.slice(at));
+            /\d/.test(firstWord) || /^\p{L}+\p{Lu}/u.test(firstWord) || /^([CС][oо]?|Th|L|S)\s?\d/u.test(text.slice(at));
         const ch = text[at];
         const fixed = isConclusion ? ch.toUpperCase() : (isAbbreviation ? ch : ch.toLowerCase());
         return text.slice(0, at) + fixed + text.slice(at + 1);
@@ -108,6 +108,7 @@ routerAdd("POST", "/api/review", (e) => {
         let corrected = proofread.finalize(style.fixSegmentCase(f.text), editsByField[f.id] || [], "review");
         if (!/[.!?…]\s*$/.test(f.text)) corrected = corrected.replace(/(?<!\.)\.(\s*)$/, "$1");
         corrected = fixCase(corrected, f.isConclusion);
+        corrected = style.keepSegmentLayout(f.text, corrected);
         if (corrected !== f.text) corrections.push({ field: f.id, original: f.text, corrected: corrected });
     }
 

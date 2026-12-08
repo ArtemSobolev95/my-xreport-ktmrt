@@ -170,7 +170,7 @@ const pluralRu = (n: number, forms: [string, string, string]) => {
 // начале поля.
 const lowerFirst = (text: string): string => {
   const firstWord = (text.match(/^[\p{L}\d]+/u) || [''])[0];
-  const keep = /^(C|Co|Th|L|S|С)\d/u.test(text) ||
+  const keep = /^([CС][oо]?|Th|L|S)\s?\d/u.test(text) ||
     (firstWord.length >= 2 && firstWord === firstWord.toUpperCase() && /\p{L}/u.test(firstWord)) ||
     /^\p{L}+\p{Lu}/u.test(firstWord);
   return keep ? text : text.charAt(0).toLowerCase() + text.slice(1);

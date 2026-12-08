@@ -3,7 +3,8 @@
 //
 // ИИ-проверка протокола целиком (filler: после паузы в «Заключении», кнопка
 // в доке или Alt+K). Одним запросом:
-// правки текста по полям — орфография, пунктуация, окончания, опечатки,
+// правки текста по полям — орфография, пунктуация, окончания (в том числе
+// у недописанных слов: «структура неоднородн» → «неоднородная»), опечатки,
 // повторы; к тексту поля их применяет и проверяет pb_hooks/proofread.js.
 // Замечаний по смыслу больше нет (issues всегда пустой — для совместимости
 // с клиентом). Ничего не меняет само: врач видит исправления в правой панели.
@@ -33,6 +34,9 @@ routerAdd("POST", "/api/review", (e) => {
             section: clip(f && f.section, 200),
             text: clip(f && f.text, 3000),
             isConclusion: !!(f && f.isConclusion),
+            // Слова, похожие на недописанные (клиент: lib/agreement.ts →
+            // unfinishedWords — обрывки слов из словаря врача).
+            unfinished: (Array.isArray(f && f.unfinished) ? f.unfinished : []).slice(0, 20).map((w) => clip(w, 40)).filter(Boolean),
         }))
         .filter((f) => f.id && f.text.trim());
     if (!fields.length) {
@@ -47,6 +51,7 @@ routerAdd("POST", "/api/review", (e) => {
         "Language errors must be found completely in ONE pass: go through every field sentence by sentence, word by word, and fix ALL of them at once, not just the first few:",
         "- misspellings, accidentally duplicated or missing letters, accidentally duplicated words;",
         "- wrong word endings: an adjective, participle or pronoun that does not agree with its noun in gender, number and case; a verb / short adjective that does not agree with its subject; a noun after a numeral or preposition in the wrong form;",
+        "- unfinished words: a word cut off without its ending, usually left after autocomplete (\"структура неоднородн\", \"контуры четк\", \"печень не увеличен\" for \"увеличена\") - complete it with the ending that agrees with its noun in gender, number and case. Words listed as \"possibly unfinished\" for a field are such candidates: complete each one that really is cut off; leave deliberate abbreviations (\"см.\", \"т.е.\") as they are;",
         "- punctuation inside the text: commas around participial and adverbial phrases, between homogeneous members and parts of compound sentences, around introductory words (\"вероятно,\", \"по-видимому,\"); missing or extra commas; a missing space after a punctuation mark;",
         "- letter case inside a field: a capital letter after a sentence-ending period in the middle of a field; a lowercase letter for a word in the middle of a sentence that was capitalized by mistake (proper names, eponyms and abbreviations keep their capitals).",
         "A period at the end of every field is added automatically - never add one. Capital and lowercase letters at the very start of fields are handled automatically - do not change them.",
@@ -61,7 +66,8 @@ routerAdd("POST", "/api/review", (e) => {
     if (templateTitle) parts.push("Template: " + templateTitle);
     if (fields.length) {
         parts.push("Fields filled by the doctor (id, section / label, text):\n\n" + fields.map((f) =>
-            "[" + f.id + "] " + (f.section ? f.section + " / " : "") + (f.label || "field") + (f.isConclusion ? " (CONCLUSION)" : "") + ":\n" + f.text).join("\n\n"));
+            "[" + f.id + "] " + (f.section ? f.section + " / " : "") + (f.label || "field") + (f.isConclusion ? " (CONCLUSION)" : "") + ":\n" + f.text +
+            (f.unfinished.length ? "\n(possibly unfinished: " + f.unfinished.join(", ") + ")" : "")).join("\n\n"));
     }
 
     const res = ai.complete(system, parts.join("\n\n"), { route: "CORRECT", maxTokens: 3000, timeout: 45, userId: e.auth.id });

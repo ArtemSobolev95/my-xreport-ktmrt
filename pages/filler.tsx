@@ -16,7 +16,8 @@ import { evaluateFormula } from '../lib/evaluateFormula';
 import { comparisonLine, formulaCommentKey, generateReport } from '../lib/generateReport';
 import { useAbbreviations } from '../hooks/useAbbreviations';
 import { usePhraseMemory } from '../hooks/usePhraseMemory';
-import { buildLexicon, firstWord, isEdited, normalizeRule, rankedPhrases, removeRule, RULES_EVERY, selectExamples, suggestFromMemory, suggestedPhrase, sumStats, SLOT } from '../lib/phraseMemory';
+import { unfinishedWords } from '../lib/agreement';
+import { buildAgreementStats, buildLexicon, firstWord, isEdited, normalizeRule, rankedPhrases, removeRule, RULES_EVERY, selectExamples, suggestFromMemory, suggestedPhrase, sumStats, SLOT } from '../lib/phraseMemory';
 import { changePairs } from '../lib/textDiff';
 import { useDialog } from '../components/DialogProvider';
 import SelectPill from '../components/SelectPill';
@@ -2069,15 +2070,21 @@ initializeCollapsedState(record.fields);
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [ghostContext?.fieldId, phraseMemory.words, phraseMemory.memory, phraseMemory.recent],
   );
+  // Согласование окончаний в подсказках (lib/agreement.ts) — из тех же текстов.
+  const agreement = useMemo(
+    () => ghostContext ? buildAgreementStats(phraseMemory.memory, phraseMemory.recent, ghostContext.fieldId) : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ghostContext?.fieldId, phraseMemory.memory, phraseMemory.recent],
+  );
   useEffect(() => {
     if (!ghostContext || !lexicon || ghost) return;
     const { fieldId, textBefore } = ghostContext;
-    const s = suggestFromMemory(phraseMemory.memory[fieldId], lexicon, textBefore, phraseMemory.rejected[fieldId]);
+    const s = suggestFromMemory(phraseMemory.memory[fieldId], lexicon, textBefore, phraseMemory.rejected[fieldId], agreement);
     if (!s) { setAiGhost(null); return; }
     setAiGhost({ fieldId, textBefore, ghost: s.text, model: s.source });
     phraseMemory.recordSuggestStat(fieldId, s.source, { shown: 1 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ghostContext, ghost === null, lexicon]);
+  }, [ghostContext, ghost === null, lexicon, agreement]);
 
   const updateField = (
   fieldId: string,
@@ -2449,14 +2456,17 @@ const reviewSeqRef = useRef(0);
 
 const runReview = async (force = false) => {
   if (!template || reviewDisabledRef.current) return;
-  const fields: { id: string; label: string; section: string; text: string; isConclusion: boolean }[] = [];
+  const fields: { id: string; label: string; section: string; text: string; isConclusion: boolean; unfinished: string[] }[] = [];
+  // Словарь врача — чтобы подсказать проверке недописанные слова
+  // («структура неоднородн»): им ИИ подберёт согласованное окончание.
+  const reviewLexicon = buildLexicon(phraseMemory.words, phraseMemory.memory, phraseMemory.recent, '');
   let section = '';
   for (const f of template.fields) {
     if (deletedFieldIds.includes(f.id)) continue;
     if (f.type === 'header') { section = f.label || ''; continue; }
     const v = fieldsDataRef.current[f.id];
     if ((f.type === 'text' || f.type === 'conclusion') && typeof v === 'string' && v.trim()) {
-      fields.push({ id: f.id, label: f.label || (f.type === 'conclusion' ? 'Заключение' : ''), section, text: v, isConclusion: f.type === 'conclusion' });
+      fields.push({ id: f.id, label: f.label || (f.type === 'conclusion' ? 'Заключение' : ''), section, text: v, isConclusion: f.type === 'conclusion', unfinished: unfinishedWords(v, reviewLexicon) });
     }
   }
   if (!fields.length) return;

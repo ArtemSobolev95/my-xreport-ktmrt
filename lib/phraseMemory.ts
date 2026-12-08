@@ -12,6 +12,8 @@
 // модели не попадают размеры конкретных пациентов. Числа, слитые с
 // буквами (T2, С1-С7), — часть термина и остаются как есть.
 
+import { agreeWord, buildAgreement, contextWords, type AgreementStats } from './agreement';
+
 export const SLOT = '#';
 
 export interface PhraseEntry {
@@ -397,14 +399,31 @@ export function buildLexicon(global: WordMemory, template: TemplateMemory, recen
   return lex;
 }
 
+// Статистика согласования (lib/agreement.ts) — из тех же текстов, что и
+// словарь: фразы шаблона (этого поля — с большим весом) и последние тексты.
+export function buildAgreementStats(template: TemplateMemory, recent: RecentTexts, fieldId: string): AgreementStats {
+  const texts: { text: string; weight: number }[] = [];
+  for (const [id, mem] of Object.entries(template)) {
+    const k = id === fieldId ? 3 : 1;
+    for (const e of Object.values(mem)) texts.push({ text: e.t, weight: k * e.c });
+  }
+  for (const [id, list] of Object.entries(recent)) {
+    const k = id === fieldId ? 3 : 1;
+    for (const t of list) texts.push({ text: t, weight: k });
+  }
+  return buildAgreement(texts);
+}
+
 // === Подсказка из памяти ===
 // Подсказывается только то, что врач уже писал сам:
 //   1) продолжение выученной фразы поля — целиком или с середины (набранный
 //      хвост текста совпадает с началом фразы или с её частью от начала
 //      слова);
 //   2) в начале новой фразы — фраза, которая обычно идёт после предыдущей;
-//   3) иначе — дописывание недонабранного слова из словаря врача (если
-//      формы слова расходятся — только общая часть: «неоднородн…»).
+//   3) иначе — дописывание недонабранного слова из словаря врача. Если
+//      врач писал его в разных формах, форма выбирается по согласованию
+//      с предыдущими словами (lib/agreement.ts: «контуры неоднородн…» →
+//      «неоднородные»); не удалось — только общая часть форм.
 // Нет подходящего — null: лучше ничего, чем случайная подсказка.
 
 // Набранный хвост должен быть достаточно содержательным, чтобы совпадение
@@ -441,11 +460,32 @@ export function earlierSize(textBefore: string): string | null {
 
 const letters = (s: string) => (s.match(/\p{L}/gu) || []).length;
 
+// Форма недонабранного слова по согласованию с предыдущими словами
+// предложения (lib/agreement.ts) или null, если решить не удалось.
+function agreedForm(lexicon: Map<string, { t: string; w: number }>, textBefore: string, partial: string, agreement: AgreementStats | null): string | null {
+  const p = partial.toLowerCase();
+  if (p.length < MIN_WORD_PREFIX) return null;
+  const sentence = textBefore.slice(0, textBefore.length - partial.length).split(/[.!?…;\n](?!\d)/).pop() || '';
+  const forms = [...lexicon.entries()]
+    .filter(([k]) => k.length > p.length && k.startsWith(p))
+    .map(([key, v]) => ({ key, t: v.t, w: v.w }));
+  if (!forms.length) return null;
+  // Только если это формы одного слова: различаются лишь окончанием
+  // (до 3 букв после общей части), а не разные слова на одно начало.
+  let common = forms[0].key;
+  for (const f of forms) { let i = 0; while (i < common.length && common[i] === f.key[i]) i++; common = common.slice(0, i); }
+  if (!forms.every(f => f.key.length - common.length <= 3)) return null;
+  const own = lexicon.get(p);
+  if (own) forms.push({ key: p, t: own.t, w: own.w });
+  return agreeWord(p, forms, contextWords(sentence).reverse(), agreement);
+}
+
 export function suggestFromMemory(
   mem: FieldMemory | undefined,
   lexicon: Map<string, { t: string; w: number }>,
   textBefore: string,
   avoid: string[] = [],
+  agreement: AgreementStats | null = null,
   now = Date.now(),
 ): MemorySuggestion | null {
   const parts = textBefore.split(SEPARATOR);
@@ -463,6 +503,18 @@ export function suggestFromMemory(
 
   const earlier = earlierSize(textBefore);
   if (earlier) return { text: earlier, source: 'earlier' };
+
+  // Недонабранное слово и его форма по согласованию: продолжение фразы,
+  // в котором это слово в другой форме («структура неоднородн» +
+  // «…контуры неоднородные»), не подсказывается.
+  const partial = (textBefore.match(/\p{L}[\p{L}\p{N}-]*$/u) || [''])[0];
+  const charBefore = textBefore[textBefore.length - partial.length - 1] || '';
+  const agreed = /[\p{N}]/u.test(charBefore) ? null : agreedForm(lexicon, textBefore, partial, agreement);
+  const disagrees = (cont: string) => {
+    if (agreed === null) return false;
+    const word = (partial + cont).match(/^\p{L}[\p{L}\p{N}-]*/u)?.[0] || '';
+    return word.toLowerCase() !== agreed.toLowerCase();
+  };
 
   // 1) Продолжение фразы. Хвосты набранного — от всей текущей фразы до
   // последнего слова; чем длиннее совпавший хвост, тем надёжнее.
@@ -486,6 +538,7 @@ export function suggestFromMemory(
         if (at > 0 && !tail.includes(' ') && letters(tail) < 6) continue;
         const cont = untilSlot(e.t.slice(at + tail.length));
         if (!cont.trim()) continue;
+        if (disagrees(cont)) continue;
         let score = baseScore(e, now) * (1 + 2 * (e.p?.[prevKey] || 0));
         if (at === 0 && fromPhraseStart) score *= 3;
         candidates.push({ cont, score });
@@ -519,10 +572,15 @@ export function suggestFromMemory(
   }
 
   // 3) Дописать слово из словаря врача.
-  const partial = (textBefore.match(/\p{L}[\p{L}\p{N}-]*$/u) || [''])[0];
-  const charBefore = textBefore[textBefore.length - partial.length - 1] || '';
   if (partial.length >= MIN_WORD_PREFIX && !/[\p{N}]/u.test(charBefore)) {
     const p = partial.toLowerCase();
+    // Форма по согласованию с предыдущими словами предложения.
+    if (agreed !== null) {
+      // Набранное уже и есть нужная форма — дописывать нечего.
+      if (agreed.toLowerCase() === p) return null;
+      const completion = agreed.slice(p.length);
+      if (!isAvoided(completion)) return { text: completion, source: 'words' };
+    }
     const matches = [...lexicon.entries()].filter(([k]) => k.length >= p.length + 2 && k.startsWith(p));
     // Набранное уже само слово из словаря — дописываем, только если более
     // длинная форма встречается заметно чаще.

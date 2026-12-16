@@ -1,8 +1,9 @@
 'use client';
 import pb from '../lib/pocketbase';
 import Image from 'next/image';
-import { LogOut } from 'lucide-react';
-import { ReactNode } from 'react';
+import { LogOut, Palette, Check } from 'lucide-react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
+import { PALETTES, PaletteId, getPalette, setPalette } from '../lib/palette';
 
 interface UserHeaderProps {
   children?: ReactNode;
@@ -40,6 +41,8 @@ export default function UserHeader({ children }: UserHeaderProps) {
           {user.email}
         </div>
 
+        <PalettePicker />
+
         {/* Кнопка выхода — не должна попадать в Tab-навигацию по полям протокола */}
         <button
   onClick={handleLogout}
@@ -50,6 +53,72 @@ export default function UserHeader({ children }: UserHeaderProps) {
   <span className="hidden sm:inline">Выйти</span>
 </button>
       </div>
+    </div>
+  );
+}
+
+// Выбор цветовой гаммы (lib/palette.ts). Как и кнопка выхода, не попадает
+// в Tab-навигацию по полям протокола.
+function PalettePicker() {
+  const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState<PaletteId>('amber');
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const choose = (id: PaletteId) => {
+    setPalette(id);
+    setCurrent(id);
+    setOpen(false);
+  };
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        tabIndex={-1}
+        onClick={() => {
+          setCurrent(getPalette());
+          setOpen((v) => !v);
+        }}
+        aria-label="Цветовая гамма"
+        aria-expanded={open}
+        title="Цветовая гамма"
+        className="flex items-center justify-center w-9 h-9 rounded-full text-zinc-400 hover:text-amber-400 transition-colors cursor-pointer"
+      >
+        <Palette size={18} />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full mt-2 z-50 w-48 p-1 rounded-2xl border border-white/10 bg-zinc-900 shadow-xl">
+          {PALETTES.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              tabIndex={-1}
+              onClick={() => choose(p.id)}
+              className="flex w-full items-center gap-3 px-3 py-2 rounded-xl text-sm text-zinc-200 hover:bg-white/5 transition-colors cursor-pointer"
+            >
+              <span className="w-4 h-4 rounded-full shrink-0" style={{ background: p.swatch }} />
+              <span className="flex-1 text-left">{p.label}</span>
+              {current === p.id && <Check size={16} className="text-amber-400" />}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

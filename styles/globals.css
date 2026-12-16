@@ -146,7 +146,7 @@ html:not(.js-focus-mouse) select:focus-visible:not([data-custom-focus]),
 html:not(.js-focus-mouse) textarea:focus-visible:not([data-custom-focus]),
 [tabindex]:focus-visible:not([data-custom-focus]):not([data-header-id]) {
   outline: none !important;
-  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.55) inset !important;
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-amber-400) 55%, transparent) inset !important;
 }
 
 /* Конструктор шаблонов — без колец фокуса вообще (ни правила выше, ни
@@ -197,7 +197,7 @@ input:-webkit-autofill:focus {
   box-shadow: 0 0 0 1000px #232326 inset;
 }
 html:not(.js-focus-mouse) input:-webkit-autofill:focus-visible {
-  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.55) inset, 0 0 0 1000px #232326 inset !important;
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-amber-400) 55%, transparent) inset, 0 0 0 1000px #232326 inset !important;
 }
 
 /* Firefox отдельно рисует пунктирную рамку внутри button/input[type=button]
@@ -230,4 +230,26 @@ button::-moz-focus-inner {
 }
 .tooltip::after {
   z-index: 60;
+}
+
+/* Цветовые гаммы (lib/palette.ts). Весь акцент сайта написан классами
+   amber-300/amber-400 (в том числе в HTML протокола из lib/generateReport.ts),
+   а Tailwind v4 берёт их из переменных --color-amber-*. Поэтому гамма —
+   это просто подмена этих двух переменных на <html data-palette="…">;
+   без атрибута остаётся исходный янтарный. Значения — из палитры Tailwind. */
+html[data-palette="emerald"] {
+  --color-amber-300: oklch(84.5% 0.143 164.978);
+  --color-amber-400: oklch(76.5% 0.177 163.223);
+}
+html[data-palette="sky"] {
+  --color-amber-300: oklch(82.8% 0.111 230.318);
+  --color-amber-400: oklch(74.6% 0.16 232.661);
+}
+html[data-palette="violet"] {
+  --color-amber-300: oklch(81.1% 0.111 293.571);
+  --color-amber-400: oklch(70.2% 0.183 293.541);
+}
+html[data-palette="rose"] {
+  --color-amber-300: oklch(81% 0.117 11.638);
+  --color-amber-400: oklch(71.2% 0.194 13.428);
 }

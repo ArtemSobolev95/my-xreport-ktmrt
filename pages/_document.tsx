@@ -1,4 +1,5 @@
 import { Html, Head, Main, NextScript } from "next/document";
+import { PALETTE_INIT_SCRIPT } from "../lib/palette";
 
 // Иконки сайта: вкладка браузера (favicon), Dock/экран «Домой» в Safari
 // (apple-touch-icon — с тёмным фоном, скругление рисует система) и
@@ -14,6 +15,8 @@ export default function Document() {
         <link rel="manifest" href="/manifest.webmanifest" />
         <meta name="apple-mobile-web-app-title" content="Smart Reporting" />
         <meta name="theme-color" content="#09090b" />
+        {/* Выбранная цветовая гамма — до первой отрисовки (lib/palette.ts). */}
+        <script dangerouslySetInnerHTML={{ __html: PALETTE_INIT_SCRIPT }} />
       </Head>
       <body>
         <Main />

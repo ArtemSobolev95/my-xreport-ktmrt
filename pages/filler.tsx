@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useRouter } from 'next/router';
 import pb from '../lib/pocketbase';
 pb.autoCancellation(false);
-import { Copy, Download, Upload, ChevronDown, ChevronRight, Settings, Search, Trash2, Home, BookmarkIcon, RotateCcw, XCircle, Paperclip, Plus, Minus, Pencil, Link as LinkIcon, ExternalLink, Sparkles, SpellCheck, X, Loader2, Check, MoreHorizontal, ChevronsDownUp, Image as ImageIcon } from 'lucide-react';
+import { Copy, Download, ChevronDown, ChevronRight, Settings, Search, Trash2, Home, BookmarkIcon, RotateCcw, XCircle, Paperclip, Plus, Minus, Pencil, Link as LinkIcon, ExternalLink, Sparkles, SpellCheck, X, Loader2, Check, MoreHorizontal, ChevronsDownUp, Image as ImageIcon } from 'lucide-react';
 import type { BuilderField, QuickButtonGroup, Template } from '../types/builder';
 import withAuth from '../components/withAuth';
 import UserHeader from '../components/UserHeader';
@@ -259,8 +259,6 @@ function FillerPage() {
     deleteCategory: deleteCategoryData,
     deleteAbbreviation,
     recordUsage,
-    exportAbbreviations,
-    importAbbreviations: importAbbreviationsFile,
   } = useAbbreviations();
   // ИИ-подсказки при наборе (ghost-text, pb_hooks/suggest.pb.js). Память
   // фраз (lib/phraseMemory.ts) обучается на скопированных/сохранённых
@@ -3167,14 +3165,6 @@ const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>, fieldId: str
   const goToTemplateEditorRef = useRef(goToTemplateEditor);
   goToTemplateEditorRef.current = goToTemplateEditor;
 
-  const importAbbreviations = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    importAbbreviationsFile(file)
-      .then(() => dialog.alert('Импорт выполнен!'))
-      .catch(() => dialog.alert('Ошибка импорта'));
-  };
-
   const addNewGroup = () => {
     const newName = addNewGroupData();
     setSelectedCategory(newName); // сразу выбираем новую группу
@@ -5441,39 +5431,18 @@ for (const f of visibleFields) {
         open={showAbbrModal}
         onClose={() => setShowAbbrModal(false)}
         size="xl"
-        className="max-w-5xl! h-[min(600px,calc(100dvh-1rem))] sm:h-[min(600px,calc(100dvh-2rem))]"
+        className="h-[min(560px,calc(100dvh-1rem))] sm:h-[min(560px,calc(100dvh-2rem))]"
         onKeyDown={(e) => {
           if (e.key === 'Escape') setShowAbbrModal(false);
         }}
       >
-        <ModalHeader
-          title="Автокоррекции"
-          subtitle="Сокращение разворачивается во фразу после пробела или знака препинания"
-          onClose={() => setShowAbbrModal(false)}
-          actions={
-            <>
-              <label className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg text-sm text-zinc-300 bg-white/5 hover:bg-white/10 hover:text-white transition-colors cursor-pointer">
-                <Upload className="w-4 h-4" />
-                <span className="hidden sm:inline">Импорт</span>
-                <input type="file" accept=".json" onChange={importAbbreviations} className="hidden" />
-              </label>
-              <button
-                onClick={exportAbbreviations}
-                aria-label="Экспорт"
-                className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg text-sm text-zinc-300 bg-white/5 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                <span className="hidden sm:inline">Экспорт</span>
-              </button>
-            </>
-          }
-        />
+        <ModalHeader title="Автокоррекции" onClose={() => setShowAbbrModal(false)} />
 
         {/* На телефоне группы — короткой прокручиваемой полосой над списком,
             а не колонкой сбоку (та забирала больше половины ширины). */}
         <div className="flex flex-col sm:flex-row flex-1 min-h-0">
           {/* Группы */}
-          <div className={`sm:w-56 shrink-0 max-sm:max-h-40 border-b sm:border-b-0 sm:border-r border-white/10 p-3 flex flex-col ${abbrEditor ? 'max-sm:hidden' : ''}`}>
+          <div className={`sm:w-48 shrink-0 max-sm:max-h-40 border-b sm:border-b-0 sm:border-r border-white/10 p-3 flex flex-col ${abbrEditor ? 'max-sm:hidden' : ''}`}>
             {/* Отступ между строками — pb внутри строки, а не space-y (см.
                 CollapseRow). */}
             <div className="flex-1 overflow-y-auto">
@@ -5484,21 +5453,21 @@ for (const f of visibleFields) {
                 }`}
               >
                 <span className="flex-1 text-left truncate">Все</span>
-                <span className="text-xs text-zinc-500 tabular-nums">{Object.keys(abbreviations).length}</span>
               </button>
 
               <AnimatePresence initial={false}>
               {categories.map(cat => {
-                const count = Object.values(abbreviations).filter(a => a.category === cat).length;
                 const isSelected = selectedCategory === cat;
                 return (
                   <CollapseRow key={rowId(rowIds.categories, cat)}>
                   <div className="pb-0.5">
                   <div
                     className={`group/row h-9 px-3 flex items-center gap-1.5 rounded-lg text-sm transition-colors ${
-                      isSelected ? 'bg-white/10 text-white' : 'text-zinc-400 hover:text-white hover:bg-white/5'
+                      isSelected || editingCategory === cat ? 'bg-white/10 text-white' : 'text-zinc-400 hover:text-white hover:bg-white/5'
                     }`}
                   >
+                    {/* Переименование — прямо в строке: поле без своего фона и
+                        отступов, текст остаётся на месте. */}
                     {editingCategory === cat ? (
                       <input
                         autoFocus
@@ -5516,7 +5485,7 @@ for (const f of visibleFields) {
                             setEditingCategory(null);
                           }
                         }}
-                        className="flex-1 min-w-0 h-7 -mx-1.5 px-1.5 bg-white/5 rounded-md text-sm text-white focus:outline-none"
+                        className="flex-1 min-w-0 h-full p-0 bg-transparent border-0 text-sm text-white focus:outline-none"
                       />
                     ) : (
                       <button
@@ -5529,7 +5498,6 @@ for (const f of visibleFields) {
                     )}
                     {editingCategory !== cat && (
                       <>
-                        <span className="text-xs text-zinc-500 tabular-nums group-hover/row:hidden pointer-coarse:hidden">{count}</span>
                         <button
                           onClick={() => { cancelInlineEditRef.current = false; setEditingCategory(cat); }}
                           className="hidden group-hover/row:flex pointer-coarse:flex w-6 h-6 items-center justify-center rounded-md text-zinc-500 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
@@ -5558,48 +5526,53 @@ for (const f of visibleFields) {
               onClick={addNewGroup}
               className="mt-3 h-9 w-full inline-flex items-center justify-center gap-1.5 rounded-lg text-sm text-zinc-300 bg-white/5 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
-              Группа
+              Новая группа
             </button>
           </div>
 
-          {/* Список сокращений и редактор выбранного (на телефоне редактор —
-              вместо списка). Один размер шрифта во всех строках. */}
+          {/* Список сокращений (только сами сокращения) и редактор
+              выбранного; на телефоне редактор — вместо списка. */}
           <div className="flex-1 min-w-0 min-h-0 flex">
-          <div className={`flex-1 min-w-0 flex flex-col ${abbrEditor ? 'max-sm:hidden' : ''}`}>
-            <div className="px-4 pt-4 pb-3 flex items-center gap-2">
+          <div className={`max-sm:flex-1 sm:w-52 shrink-0 min-w-0 flex flex-col ${abbrEditor ? 'max-sm:hidden' : ''}`}>
+            <div className="px-3 pt-3 pb-2 flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 pointer-events-none" />
                 <input
                   type="text"
-                  placeholder="Поиск"
+                  aria-label="Поиск"
                   value={searchTerm}
                   onChange={e => setSearchTerm(e.target.value)}
                   className={`${MODAL_INPUT_CLASS} h-9 pl-9`}
                 />
               </div>
-              <ModalButton variant="primary" className="shrink-0" onClick={() => openAbbrEditor(null)}>
+              <button
+                type="button"
+                onClick={() => openAbbrEditor(null)}
+                aria-label="Новое сокращение"
+                title="Новое сокращение"
+                className={`shrink-0 w-9 h-9 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                  abbrEditor && abbrEditor.key === null ? 'bg-amber-400 text-black' : 'bg-white/5 text-zinc-300 hover:bg-white/10 hover:text-white'
+                }`}
+              >
                 <Plus className="w-4 h-4" />
-                <span className="max-sm:hidden">Новое</span>
-              </ModalButton>
+              </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-2 pb-2">
+            <div className="flex-1 overflow-y-auto px-1.5 pb-2">
               {filteredAbbreviations.length === 0 && (
                 <div className="h-full flex flex-col items-center justify-center text-center px-6">
                   <div className="text-sm font-medium text-zinc-300">
                     {searchTerm ? 'Ничего не найдено' : 'Сокращений пока нет'}
                   </div>
-                  <div className="mt-1 max-w-xs text-sm text-zinc-500">
-                    {searchTerm ? 'Попробуйте изменить запрос.' : 'Нажмите «Новое», чтобы добавить первое.'}
-                  </div>
+                  {searchTerm && (
+                    <div className="mt-1 max-w-xs text-sm text-zinc-500">Попробуйте изменить запрос.</div>
+                  )}
                 </div>
               )}
               {/* key по группе+поиску: при смене фильтра список пересоздаётся
                   без анимации; анимируются только добавление и удаление. */}
               <AnimatePresence key={`${selectedCategory}|${searchTerm}`} initial={false}>
-                {filteredAbbreviations.map(([abbr, info]) => {
-                  const parsed = parseVariants(info.full);
+                {filteredAbbreviations.map(([abbr]) => {
                   const isOpen = abbrEditor?.key === abbr;
                   return (
                     <CollapseRow key={rowId(rowIds.abbreviations, abbr)}>
@@ -5607,22 +5580,11 @@ for (const f of visibleFields) {
                         type="button"
                         onClick={() => openAbbrEditor(abbr)}
                         aria-current={isOpen || undefined}
-                        className={`w-full flex items-baseline gap-3 px-3 py-2 rounded-lg text-left text-sm transition-colors cursor-pointer ${
-                          isOpen ? 'bg-white/10' : 'hover:bg-white/5'
+                        className={`w-full px-3 py-2 rounded-lg text-left text-sm font-medium truncate transition-colors cursor-pointer ${
+                          isOpen ? 'bg-white/10 text-white' : 'text-zinc-300 hover:bg-white/5 hover:text-white'
                         }`}
                       >
-                        <span className="w-20 shrink-0 truncate font-medium text-white">{abbr}</span>
-                        <span className="flex-1 min-w-0 truncate text-zinc-400">
-                          {parsed ? (
-                            <>
-                              {parsed.prefix}
-                              <span className="text-zinc-200">{parsed.variants.join(' / ')}</span>
-                            </>
-                          ) : info.full}
-                        </span>
-                        {selectedCategory === 'Все' && (
-                          <span className="max-sm:hidden shrink-0 max-w-28 truncate text-zinc-600">{info.category}</span>
-                        )}
+                        {abbr}
                       </button>
                     </CollapseRow>
                   );
@@ -5632,16 +5594,18 @@ for (const f of visibleFields) {
           </div>
 
           {/* Редактор: на широком экране — всегда (пустой — с подсказкой). */}
-          <div className={`${abbrEditor ? 'flex' : 'max-sm:hidden flex'} flex-col max-sm:flex-1 sm:w-[360px] shrink-0 min-h-0 sm:border-l border-white/10`}>
+          <div className={`${abbrEditor ? 'flex' : 'max-sm:hidden flex'} flex-col flex-1 min-w-0 min-h-0 sm:border-l border-white/10`}>
+            {/* Смена сокращения в панели — растворение старого и проявление
+                нового (FADE), без сдвигов. */}
+            <AnimatePresence mode="wait" initial={false}>
             {abbrEditor ? (
+              <motion.div key={`${abbrEditor.key ?? ''}|${abbrEditor.nonce}`} {...FADE} transition={{ duration: DURATION.fast, ease: EASE }} className="h-full min-h-0">
               <AbbreviationEditor
-                key={`${abbrEditor.key ?? ''}|${abbrEditor.nonce}`}
                 abbrKey={abbrEditor.key}
                 full={abbrEditor.key ? abbreviations[abbrEditor.key]?.full ?? '' : ''}
                 category={abbrEditor.key
                   ? abbreviations[abbrEditor.key]?.category ?? ''
                   : (selectedCategory !== 'Все' ? selectedCategory : categories[0] || 'Общие')}
-                usage={abbrEditor.key ? abbreviations[abbrEditor.key]?.usage ?? 0 : 0}
                 categories={categories}
                 findDuplicate={findAbbreviationKey}
                 onSave={d => saveAbbreviation(abbrEditor.key, d)}
@@ -5649,11 +5613,13 @@ for (const f of visibleFields) {
                 onClose={closeAbbrEditor}
                 onDirtyChange={setAbbrEditorDirty}
               />
+              </motion.div>
             ) : (
-              <div className="h-full grid place-items-center p-6 text-center text-sm text-zinc-500">
-                Выберите сокращение, чтобы изменить его, или нажмите «Новое».
-              </div>
+              <motion.div key="empty" {...FADE} transition={{ duration: DURATION.fast, ease: EASE }} className="h-full grid place-items-center p-6 text-center text-sm text-zinc-500">
+                Выберите сокращение или добавьте новое.
+              </motion.div>
             )}
+            </AnimatePresence>
           </div>
           </div>
         </div>

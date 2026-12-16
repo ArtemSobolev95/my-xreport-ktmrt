@@ -1,24 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { DndContext, closestCenter, PointerSensor, KeyboardSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
-import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
-import { restrictToVerticalAxis } from '@dnd-kit/modifiers';
-import { AnimatePresence } from 'framer-motion';
-import { ChevronLeft, GripVertical, Minus, Plus, Trash2 } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Check, ChevronDown, ChevronLeft, X } from 'lucide-react';
 import { MODAL_INPUT_CLASS, ModalButton } from './AnimatedModal';
-import SelectPill from './SelectPill';
 import CollapseRow from './CollapseRow';
-import { cleanPhraseText, cleanVariant, composeVariants, parseVariants } from '../lib/abbreviationVariants';
-import { randomId } from '../lib/randomId';
+import { COLLAPSE, DURATION, EASE, FADE } from '../lib/motion';
+import { cleanPhrase, joinPhrases, splitPhrases } from '../lib/abbreviationVariants';
 
 // Редактор одного сокращения — правая панель окна «Автокоррекции»
-// (pages/filler.tsx). Новое и существующее сокращение редактируются одной и
-// той же формой; сохраняется кнопкой «Сохранить» или Ctrl/⌘+Enter.
+// (pages/filler.tsx). Новое и существующее сокращение — одна форма:
+// сокращение, группа и фраза. «Добавить вариант» добавляет ещё одну фразу — тогда
+// при вводе сокращения в протоколе появится выбор между ними. Общее
+// начало вариантов при сохранении выносится само (lib/abbreviationVariants.ts).
 //
-// Варианты — списком полей (добавить, удалить, перетащить), формат
-// «текст{а|б}» собирается сам (lib/abbreviationVariants.ts). В поле
-// варианта Enter — следующий вариант, Backspace в пустом — удалить его.
+// Клавиатура во фразе: Enter — новый вариант ниже, Backspace в пустом —
+// удалить его. Ctrl/⌘+Enter — сохранить, Esc — отменить правки.
 
 export interface AbbreviationDraft { key: string; full: string; category: string }
 
@@ -27,7 +23,6 @@ interface Props {
   abbrKey: string | null;
   full: string;
   category: string;
-  usage: number;
   categories: string[];
   // Уже существующее сокращение с таким именем (без учёта регистра).
   findDuplicate: (key: string) => string | undefined;
@@ -37,56 +32,44 @@ interface Props {
   onDirtyChange: (dirty: boolean) => void;
 }
 
-type Variant = { id: string; text: string };
+interface Row { id: number; text: string }
 
 const LABEL_CLASS = 'block mb-1.5 text-xs text-zinc-500';
 
 export default function AbbreviationEditor({
-  abbrKey, full, category, usage, categories, findDuplicate, onSave, onDelete, onClose, onDirtyChange,
+  abbrKey, full, category, categories, findDuplicate, onSave, onDelete, onClose, onDirtyChange,
 }: Props) {
-  const initial = useMemo(() => {
-    const parsed = parseVariants(full);
-    return {
-      text: parsed ? parsed.prefix : full,
-      variants: (parsed?.variants || []).map(text => ({ id: randomId(), text })),
-    };
-  }, [full]);
-
+  const initialPhrases = useMemo(() => splitPhrases(full), [full]);
+  const nextIdRef = useRef(initialPhrases.length);
   const [key, setKey] = useState(abbrKey || '');
   const [group, setGroup] = useState(category);
-  const [text, setText] = useState(initial.text);
-  const [variants, setVariants] = useState<Variant[]>(initial.variants);
-  const variantRefs = useRef(new Map<string, HTMLInputElement>());
-  // Вариант, в который поставить курсор после ближайшего изменения списка.
-  const pendingFocusRef = useRef<string | null>(null);
+  const [rows, setRows] = useState<Row[]>(() => initialPhrases.map((text, id) => ({ id, text })));
   const keyRef = useRef<HTMLInputElement>(null);
-  const textRef = useRef<HTMLTextAreaElement>(null);
+  const rowRefs = useRef(new Map<number, HTMLTextAreaElement>());
+  const pendingFocusRef = useRef<number | null>(null);
 
   // Новое — курсор сразу в поле сокращения.
   useEffect(() => { if (abbrKey === null) keyRef.current?.focus(); }, [abbrKey]);
 
-  // Курсор — в добавленный вариант (или в предыдущий после удаления).
+  // Фокус в добавленную строку — после того, как она появилась в DOM.
   useEffect(() => {
-    if (!pendingFocusRef.current) return;
-    variantRefs.current.get(pendingFocusRef.current)?.focus();
+    const id = pendingFocusRef.current;
+    if (id === null) return;
     pendingFocusRef.current = null;
-  }, [variants]);
+    rowRefs.current.get(id)?.focus();
+  }, [rows]);
 
-  // Высота текста — по содержимому.
-  useEffect(() => {
-    const el = textRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight + 2}px`;
-  }, [text]);
-
+  const composed = joinPhrases(rows.map(r => r.text));
   const trimmedKey = key.trim();
-  const composed = composeVariants(text, variants.map(v => v.text));
   const duplicate = trimmedKey ? findDuplicate(trimmedKey) : undefined;
   const duplicateOther = duplicate && duplicate !== abbrKey ? duplicate : undefined;
   const keyHasSpace = /\s/.test(trimmedKey);
-  const dirty = trimmedKey !== (abbrKey || '') || composed !== full || group !== category;
-  const valid = !!trimmedKey && !keyHasSpace && !duplicateOther && !!composed;
+  const keyError = keyHasSpace ? 'Сокращение — одно слово, без пробелов.' : duplicateOther ? `«${duplicateOther}» уже есть.` : '';
+  // Сравнение с исходной фразой, собранной тем же способом: просто открыть
+  // сокращение — не правка.
+  const baseline = useMemo(() => joinPhrases(initialPhrases), [initialPhrases]);
+  const dirty = trimmedKey !== (abbrKey || '') || composed !== baseline || group !== category;
+  const valid = !!trimmedKey && !keyError && !!composed;
 
   useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
 
@@ -95,7 +78,6 @@ export default function AbbreviationEditor({
     onSave({ key: trimmedKey, full: composed, category: group });
   };
 
-  // Ctrl/⌘+Enter — сохранить; Esc — отменить правки (или закрыть новое).
   const onFormKeyDown = (e: ReactKeyboardEvent) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
@@ -109,57 +91,34 @@ export default function AbbreviationEditor({
     }
   };
 
-  const addVariant = (after?: string) => {
-    const v = { id: randomId(), text: '' };
-    // Первый вариант к тексту без пробела в конце — пробел, иначе
-    // «Печень» + «увеличена» слиплось бы.
-    if (variants.length === 0 && text.trim() && !/\s$/.test(text)) setText(`${text} `);
-    setVariants(prev => {
-      if (!after) return [...prev, v];
-      const i = prev.findIndex(x => x.id === after);
-      return [...prev.slice(0, i + 1), v, ...prev.slice(i + 1)];
+  const addRow = (after?: number) => {
+    const id = nextIdRef.current++;
+    pendingFocusRef.current = id;
+    setRows(prev => {
+      const at = after === undefined ? prev.length : prev.findIndex(r => r.id === after) + 1;
+      return [...prev.slice(0, at), { id, text: '' }, ...prev.slice(at)];
     });
-    pendingFocusRef.current = v.id;
   };
-  const removeVariant = (id: string, focusPrev = false) => {
-    const i = variants.findIndex(x => x.id === id);
-    if (focusPrev && i > 0) pendingFocusRef.current = variants[i - 1].id;
-    setVariants(prev => prev.filter(x => x.id !== id));
+  const removeRow = (id: number, focusPrev = false) => {
+    if (focusPrev) {
+      const i = rows.findIndex(r => r.id === id);
+      const prev = rows[i - 1] ?? rows[i + 1];
+      if (prev) pendingFocusRef.current = prev.id;
+    }
+    setRows(prev => prev.filter(r => r.id !== id));
   };
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
-  const onDragEnd = (e: DragEndEvent) => {
-    const { active, over } = e;
-    if (!over || active.id === over.id) return;
-    setVariants(prev => arrayMove(prev, prev.findIndex(v => v.id === active.id), prev.findIndex(v => v.id === over.id)));
-  };
-
-  const filledVariants = variants.map(v => cleanVariant(v.text)).filter(Boolean);
-  const previewText = cleanPhraseText(text);
 
   return (
     <div className="h-full flex flex-col" onKeyDown={onFormKeyDown}>
-      <div className="shrink-0 flex items-center gap-2 px-4 pt-4 pb-2">
-        {/* На телефоне панель — поверх списка: назад к нему. */}
-        <button type="button" onClick={onClose} aria-label="К списку" className="sm:hidden -ml-1.5 w-7 h-7 flex items-center justify-center rounded-md text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer">
+      <div className="flex-1 min-h-0 overflow-y-auto p-4">
+        {/* На телефоне панель — вместо списка: назад к нему. */}
+        <button type="button" onClick={onClose} className="sm:hidden -ml-1 -mt-1 mb-3 inline-flex items-center gap-1 text-sm text-zinc-400 hover:text-white cursor-pointer">
           <ChevronLeft className="w-4 h-4" />
+          Назад
         </button>
-        <h3 className="flex-1 min-w-0 truncate text-sm font-semibold text-white">
-          {abbrKey === null ? 'Новое сокращение' : abbrKey}
-        </h3>
-        {abbrKey !== null && (
-          <span className="shrink-0 text-xs text-zinc-500 tabular-nums">
-            использовано: {usage}
-          </span>
-        )}
-      </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-4 space-y-4">
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 items-end">
-          <div>
+        <div className="flex items-start gap-3">
+          <div className="flex-1 min-w-0">
             <label className={LABEL_CLASS} htmlFor="abbr-key">Сокращение</label>
             <input
               id="abbr-key"
@@ -167,96 +126,63 @@ export default function AbbreviationEditor({
               type="text"
               value={key}
               onChange={e => setKey(e.target.value)}
-              placeholder="например, пч"
               autoComplete="off"
-              aria-invalid={!!duplicateOther || keyHasSpace}
-              className={`${MODAL_INPUT_CLASS} font-medium ${duplicateOther || keyHasSpace ? 'border-red-400/60! focus:border-red-400/80!' : ''}`}
+              spellCheck={false}
+              aria-invalid={!!keyError}
+              className={`${MODAL_INPUT_CLASS} h-9 font-medium ${keyError ? 'border-red-400/60! focus:border-red-400/80!' : ''}`}
             />
           </div>
-          <div>
+          <div className="w-40 max-w-[45%] shrink-0">
             <span className={LABEL_CLASS}>Группа</span>
-            <div className="h-10 flex items-center">
-              <SelectPill value={group} options={categories} onChange={v => { if (v) setGroup(v); }} placeholder="без группы" />
-            </div>
+            <GroupSelect value={group} options={categories} onChange={setGroup} />
           </div>
         </div>
-        {(duplicateOther || keyHasSpace) && (
-          <p role="alert" className="-mt-2 text-xs text-red-400">
-            {keyHasSpace ? 'Сокращение — одно слово, без пробелов.' : `«${duplicateOther}» уже есть — выберите другое имя.`}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {keyError && (
+            <motion.p key="err" role="alert" {...COLLAPSE} className="text-xs text-red-400">
+              <span className="block pt-1.5">{keyError}</span>
+            </motion.p>
+          )}
+        </AnimatePresence>
 
-        <div>
-          <label className={LABEL_CLASS} htmlFor="abbr-text">
-            {variants.length ? 'Текст перед вариантом' : 'Фраза'}
-          </label>
-          <textarea
-            id="abbr-text"
-            ref={textRef}
-            value={text}
-            onChange={e => setText(cleanPhraseText(e.target.value))}
-            rows={2}
-            placeholder={variants.length ? 'например, Печень' : 'например, Печень не увеличена, контуры ровные'}
-            className={`${MODAL_INPUT_CLASS} h-auto py-2.5 leading-relaxed resize-none`}
-          />
-        </div>
-
-        <div>
-          <span className={LABEL_CLASS}>Варианты — выбор при вводе</span>
-          <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis]} onDragEnd={onDragEnd}>
-            <SortableContext items={variants.map(v => v.id)} strategy={verticalListSortingStrategy}>
-              <AnimatePresence initial={false}>
-                {variants.map((v, i) => (
-                  <CollapseRow key={v.id}>
-                    <div className="pb-1.5">
-                      <VariantRow
-                        id={v.id}
-                        index={i}
-                        value={v.text}
-                        inputRef={el => { if (el) variantRefs.current.set(v.id, el); else variantRefs.current.delete(v.id); }}
-                        onChange={t => setVariants(prev => prev.map(x => (x.id === v.id ? { ...x, text: t.replace(/[{}|]/g, '') } : x)))}
-                        onEnter={() => addVariant(v.id)}
-                        onRemove={(focusPrev) => removeVariant(v.id, focusPrev)}
-                      />
-                    </div>
-                  </CollapseRow>
-                ))}
-              </AnimatePresence>
-            </SortableContext>
-          </DndContext>
-          <button type="button" onClick={() => addVariant()} className="inline-flex items-center gap-1.5 h-8 px-2.5 -ml-2.5 rounded-lg text-sm text-zinc-400 hover:text-amber-400 hover:bg-white/5 transition-colors cursor-pointer">
-            <Plus className="w-4 h-4" />
-            Вариант
+        <div className="mt-4">
+          <span className={LABEL_CLASS}>{rows.length > 1 ? 'Варианты' : 'Фраза'}</span>
+          <AnimatePresence initial={false}>
+            {rows.map(row => (
+              <CollapseRow key={row.id}>
+                <div className="pb-2">
+                  <PhraseInput
+                    value={row.text}
+                    inputRef={el => { if (el) rowRefs.current.set(row.id, el); else rowRefs.current.delete(row.id); }}
+                    onChange={text => setRows(prev => prev.map(r => (r.id === row.id ? { ...r, text: cleanPhrase(text) } : r)))}
+                    onEnter={() => addRow(row.id)}
+                    onBackspaceEmpty={rows.length > 1 ? () => removeRow(row.id, true) : undefined}
+                    onRemove={rows.length > 1 ? () => removeRow(row.id) : undefined}
+                  />
+                </div>
+              </CollapseRow>
+            ))}
+          </AnimatePresence>
+          <button
+            type="button"
+            onClick={() => addRow()}
+            className="inline-flex items-center gap-1 h-7 px-1 -ml-1 rounded-md text-xs text-zinc-500 hover:text-white transition-colors cursor-pointer"
+          >
+            Добавить вариант
           </button>
         </div>
-
-        {/* Что окажется в протоколе */}
-        {(previewText.trim() || filledVariants.length > 0) && trimmedKey && (
-          <div className="rounded-xl bg-white/[0.03] border border-white/10 px-3.5 py-2.5 text-sm">
-            <div className="mb-1 text-xs text-zinc-500">При вводе «{trimmedKey}» и пробела</div>
-            <div className="text-zinc-200 whitespace-pre-wrap break-words">
-              {filledVariants.length > 1 ? (
-                <>
-                  {previewText.replace(/^\s+/, '')}
-                  {filledVariants.map((v, i) => (
-                    <span key={i} className={`inline-block mr-1 my-0.5 px-1.5 rounded-md ${i === 0 ? 'bg-amber-400/15 text-amber-400' : 'bg-white/10 text-zinc-300'}`}>{v}</span>
-                  ))}
-                </>
-              ) : composed}
-            </div>
-            {filledVariants.length > 1 && <div className="mt-1 text-xs text-zinc-500">появится выбор из {filledVariants.length} вариантов</div>}
-          </div>
-        )}
       </div>
 
       <div className="shrink-0 flex items-center gap-2 px-4 py-3 border-t border-white/10">
-        {onDelete && (
-          <button type="button" onClick={onDelete} aria-label="Удалить сокращение" title="Удалить сокращение" className="w-9 h-9 flex items-center justify-center rounded-lg text-zinc-500 hover:text-red-400 hover:bg-white/10 transition-colors cursor-pointer">
-            <Trash2 className="w-4 h-4" />
-          </button>
-        )}
+        {onDelete && <ModalButton onClick={onDelete}>Удалить</ModalButton>}
         <span className="flex-1" />
-        {(dirty || abbrKey === null) && <ModalButton onClick={onClose}>Отмена</ModalButton>}
+        <AnimatePresence initial={false}>
+          {(dirty || abbrKey === null) && (
+            <motion.div key="cancel" {...FADE}>
+              <ModalButton onClick={onClose}>Отмена</ModalButton>
+            </motion.div>
+          )}
+        </AnimatePresence>
         <ModalButton variant="primary" onClick={save} disabled={!valid || !dirty}>
           {abbrKey === null ? 'Добавить' : 'Сохранить'}
         </ModalButton>
@@ -265,51 +191,125 @@ export default function AbbreviationEditor({
   );
 }
 
-function VariantRow({ id, index, value, inputRef, onChange, onEnter, onRemove }: {
-  id: string;
-  index: number;
+// Фраза — поле, растущее по тексту; × — удалить вариант (когда их больше
+// одного).
+function PhraseInput({ value, inputRef, onChange, onEnter, onBackspaceEmpty, onRemove }: {
   value: string;
-  inputRef: (el: HTMLInputElement | null) => void;
+  inputRef: (el: HTMLTextAreaElement | null) => void;
   onChange: (text: string) => void;
   onEnter: () => void;
-  onRemove: (focusPrev: boolean) => void;
+  onBackspaceEmpty?: () => void;
+  onRemove?: () => void;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [value]);
   return (
-    <div
-      ref={setNodeRef}
-      style={{ transform: CSS.Translate.toString(transform), transition, opacity: isDragging ? 0.5 : 1 }}
-      className="group/variant flex items-center gap-1.5"
-    >
-      <button
-        type="button"
-        {...attributes}
-        {...listeners}
-        aria-label="Перетащить вариант"
-        className="w-6 h-9 shrink-0 flex items-center justify-center rounded-md text-zinc-600 hover:text-zinc-300 cursor-grab active:cursor-grabbing touch-none"
-      >
-        <GripVertical className="w-4 h-4" />
-      </button>
-      <input
-        ref={inputRef}
-        type="text"
+    <div className="group/phrase relative">
+      <textarea
+        ref={el => { ref.current = el; inputRef(el); }}
+        rows={1}
         value={value}
         onChange={e => onChange(e.target.value)}
         onKeyDown={e => {
           if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); onEnter(); }
-          if (e.key === 'Backspace' && !value) { e.preventDefault(); onRemove(true); }
+          if (e.key === 'Backspace' && !value && onBackspaceEmpty) { e.preventDefault(); onBackspaceEmpty(); }
         }}
-        placeholder={`Вариант ${index + 1}`}
-        className={`${MODAL_INPUT_CLASS} h-9`}
+        className={`${MODAL_INPUT_CLASS} h-auto py-2 leading-relaxed resize-none overflow-hidden ${onRemove ? 'pr-9' : ''}`}
       />
+      {onRemove && (
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label="Удалить вариант"
+          className="absolute right-1.5 top-1.5 w-7 h-7 flex items-center justify-center rounded-lg text-zinc-500 opacity-0 group-hover/phrase:opacity-100 group-focus-within/phrase:opacity-100 pointer-coarse:opacity-100 hover:text-red-400 hover:bg-white/10 transition-[opacity,color,background-color] cursor-pointer"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+// Выбор группы — в стиле полей окна, со своим выпадающим списком (не
+// системным). Список по ширине поля, длинные названия — с многоточием.
+function GroupSelect({ value, options, onChange }: { value: string; options: string[]; onChange: (v: string) => void }) {
+  const items = options.includes(value) ? options : [value, ...options];
+  const [open, setOpen] = useState(false);
+  const [highlight, setHighlight] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (!rootRef.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  const openList = () => { setHighlight(Math.max(0, items.indexOf(value))); setOpen(true); };
+  const choose = (i: number) => { if (items[i] !== undefined) onChange(items[i]); setOpen(false); };
+
+  const onKeyDown = (e: ReactKeyboardEvent) => {
+    if (!open) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); openList(); }
+      return;
+    }
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHighlight(h => Math.min(items.length - 1, h + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlight(h => Math.max(0, h - 1)); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(highlight); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); }
+    else if (e.key === 'Tab') setOpen(false);
+  };
+
+  return (
+    <div ref={rootRef} className="relative">
       <button
         type="button"
-        onClick={() => onRemove(false)}
-        aria-label="Удалить вариант"
-        className="w-8 h-9 shrink-0 flex items-center justify-center rounded-md text-zinc-500 hover:text-red-400 hover:bg-white/10 opacity-0 group-hover/variant:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-[color,opacity] cursor-pointer"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        title={value}
+        onClick={() => (open ? setOpen(false) : openList())}
+        onKeyDown={onKeyDown}
+        onBlur={() => setOpen(false)}
+        className={`w-full h-9 pl-3 pr-8 relative rounded-xl border text-left text-sm truncate transition-colors cursor-pointer focus:outline-none ${
+          open ? 'border-white/20 bg-white/10 text-white' : 'border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10 focus:border-white/20'
+        }`}
       >
-        <Minus className="w-4 h-4" />
+        {value}
+        <ChevronDown className={`pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
       </button>
+      <AnimatePresence>
+        {open && (
+          <motion.ul
+            role="listbox"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: DURATION.fast, ease: EASE }}
+            onMouseDown={e => e.preventDefault()}
+            className="absolute right-0 top-full mt-1 z-40 w-full max-h-56 overflow-y-auto rounded-xl bg-zinc-900 border border-white/10 shadow-2xl p-1"
+          >
+            {items.map((opt, i) => (
+              <li
+                key={opt}
+                role="option"
+                aria-selected={opt === value}
+                title={opt}
+                onMouseEnter={() => setHighlight(i)}
+                onClick={() => choose(i)}
+                className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm cursor-pointer ${i === highlight ? 'bg-white/10' : ''} ${opt === value ? 'text-amber-400' : 'text-zinc-200'}`}
+              >
+                <span className="flex-1 min-w-0 truncate">{opt}</span>
+                {opt === value && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+              </li>
+            ))}
+          </motion.ul>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

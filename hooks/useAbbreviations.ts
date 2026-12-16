@@ -131,12 +131,6 @@ export function useAbbreviations() {
     return newName;
   };
 
-  const addNewAbbreviation = (key: string, full: string, selectedCategory: string) => {
-    if (!key || !full) return;
-    const cat = selectedCategory !== 'Все' ? selectedCategory : 'Общие';
-    saveData({ ...abbreviations, [key]: { full, category: cat, usage: 0 } }, categories);
-  };
-
   const deleteCategory = (cat: string) => {
     const newAbbr = { ...abbreviations };
     Object.keys(newAbbr).forEach(key => {
@@ -164,40 +158,13 @@ export function useAbbreviations() {
     saveData(updated, categories);
   };
 
-  const exportAbbreviations = () => {
-    const dataStr = JSON.stringify({ abbreviations, categories }, null, 2);
-    const link = document.createElement('a');
-    link.href = 'data:application/json;charset=utf-8,' + encodeURIComponent(dataStr);
-    link.download = 'xreport-abbreviations.json';
-    link.click();
-  };
-
-  const importAbbreviations = (file: File): Promise<void> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        try {
-          const imported = JSON.parse(event.target?.result as string);
-          saveData(imported.abbreviations || {}, imported.categories || ['Общие']);
-          resolve();
-        } catch (e) {
-          reject(e);
-        }
-      };
-      reader.readAsText(file);
-    });
-  };
-
   return {
     abbreviations,
     categories,
     saveData,
     addNewGroup,
-    addNewAbbreviation,
     deleteCategory,
     deleteAbbreviation,
     recordUsage,
-    exportAbbreviations,
-    importAbbreviations,
   };
 }

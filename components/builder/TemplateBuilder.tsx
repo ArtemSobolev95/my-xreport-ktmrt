@@ -560,15 +560,14 @@ function SortableQuickButtonGroup({
 // Норма текстового поля в конструкторе — так же, как содержимое строки на
 // странице заполнения: в [ ], растёт по тексту, закрывающая «]» сразу после
 // последнего символа (прозрачное зеркало текста с теми же отступами).
+// Пустая норма — просто «[]», без подсказки.
 function BracketTextarea({
   value,
   onChange,
-  placeholder,
   unit,
 }: {
   value: string;
   onChange: (value: string) => void;
-  placeholder: string;
   unit?: string;
 }) {
   const ref = useRef<HTMLTextAreaElement | null>(null);
@@ -586,11 +585,10 @@ function BracketTextarea({
         rows={1}
         value={value}
         onChange={e => onChange(e.target.value)}
-        placeholder={placeholder}
-        className={`block w-full bg-transparent border-0 resize-none overflow-hidden focus:outline-none ${ROW_TEXT_CLASS} text-zinc-400 placeholder:text-zinc-600`}
+        className={`block w-full bg-transparent border-0 resize-none overflow-hidden focus:outline-none ${ROW_TEXT_CLASS} text-zinc-400`}
       />
       <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 top-0 ${ROW_TEXT_CLASS} whitespace-pre-wrap break-words text-transparent`}>
-        {value || placeholder}
+        {value}
         <span className="ml-[2px] text-zinc-500">]</span>
         {unit && <span className="ml-1.5 text-zinc-500">{unit}</span>}
       </div>
@@ -877,7 +875,6 @@ function SortableField({
               <BracketTextarea
                 value={field.placeholder || ''}
                 onChange={value => onUpdate(field.id, { placeholder: value })}
-                placeholder={field.type === 'conclusion' ? 'заключение по умолчанию не задано' : 'норма не задана'}
                 unit={field.unit}
               />
             )}

@@ -2,8 +2,11 @@
 import pb from '../lib/pocketbase';
 import Image from 'next/image';
 import { LogOut, Palette, Check } from 'lucide-react';
-import { ReactNode, useEffect, useRef, useState } from 'react';
-import { PALETTES, PaletteId, getPalette, setPalette } from '../lib/palette';
+import { ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { PALETTES, PaletteId, getPalette, getServerPalette, paletteIcon, setPalette, subscribePalette } from '../lib/palette';
+
+// Текущая гамма (меняется в PalettePicker).
+const usePalette = () => useSyncExternalStore(subscribePalette, getPalette, getServerPalette);
 
 interface UserHeaderProps {
   children?: ReactNode;
@@ -11,6 +14,7 @@ interface UserHeaderProps {
 
 export default function UserHeader({ children }: UserHeaderProps) {
   const user = pb.authStore.record;
+  const palette = usePalette();
 
   const handleLogout = () => {
     pb.authStore.clear();
@@ -24,7 +28,7 @@ export default function UserHeader({ children }: UserHeaderProps) {
       
       {/* Левая часть */}
       <div className="flex items-center gap-3">
-        <Image src="/icon-192.png" alt="" width={32} height={32} className="w-8 h-8 shrink-0" priority />
+        <Image src={paletteIcon(palette, 'icon-192.png')} alt="" width={32} height={32} className="w-8 h-8 shrink-0" priority />
         <span className="font-semibold text-white tracking-tight text-sm hidden sm:block">
           Smart Reporting
         </span>
@@ -61,7 +65,7 @@ export default function UserHeader({ children }: UserHeaderProps) {
 // в Tab-навигацию по полям протокола.
 function PalettePicker() {
   const [open, setOpen] = useState(false);
-  const [current, setCurrent] = useState<PaletteId>('amber');
+  const current = usePalette();
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -82,7 +86,6 @@ function PalettePicker() {
 
   const choose = (id: PaletteId) => {
     setPalette(id);
-    setCurrent(id);
     setOpen(false);
   };
 
@@ -92,7 +95,6 @@ function PalettePicker() {
         type="button"
         tabIndex={-1}
         onClick={() => {
-          setCurrent(getPalette());
           setOpen((v) => !v);
         }}
         aria-label="Цветовая гамма"

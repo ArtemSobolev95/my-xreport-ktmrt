@@ -237,24 +237,6 @@ export function rememberText(list: string[] | undefined, text: string, replaceFi
   return [normalized, ...rest].slice(0, MAX_RECENT_PER_FIELD);
 }
 
-// === Статистика подсказок ===
-// По полю и модели: показано, принято, запросов к модели и их суммарное
-// время — чтобы точность (доля принятых) и задержку было видно цифрой.
-
-export interface SuggestStat { shown: number; accepted: number; requests: number; ms: number }
-export type SuggestStats = Record<string, Record<string, SuggestStat>>;   // id поля → модель → счётчики
-
-export const emptyStat = (): SuggestStat => ({ shown: 0, accepted: 0, requests: 0, ms: 0 });
-
-export function sumStats(byModel: Record<string, SuggestStat> | undefined): SuggestStat {
-  return Object.values(byModel || {}).reduce((acc, s) => ({
-    shown: acc.shown + s.shown,
-    accepted: acc.accepted + s.accepted,
-    requests: acc.requests + s.requests,
-    ms: acc.ms + s.ms,
-  }), emptyStat());
-}
-
 // === Отклонённые ИИ-подсказки ===
 // По полю — последние продолжения, которые пользователь отклонил (Esc) или
 // проигнорировал (напечатал другое): уходят в запрос как «так не пиши».

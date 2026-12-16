@@ -17,7 +17,7 @@ import { comparisonLine, formulaCommentKey, generateReport } from '../lib/genera
 import { useAbbreviations } from '../hooks/useAbbreviations';
 import { usePhraseMemory } from '../hooks/usePhraseMemory';
 import { unfinishedWords } from '../lib/agreement';
-import { buildAgreementStats, buildLexicon, firstWord, isEdited, normalizeRule, rankedPhrases, removeRule, RULES_EVERY, selectExamples, suggestFromMemory, suggestedPhrase, sumStats, SLOT } from '../lib/phraseMemory';
+import { buildAgreementStats, buildLexicon, firstWord, isEdited, normalizeRule, rankedPhrases, removeRule, RULES_EVERY, selectExamples, suggestFromMemory, suggestedPhrase, SLOT } from '../lib/phraseMemory';
 import { changePairs } from '../lib/textDiff';
 import { useDialog } from '../components/DialogProvider';
 import SelectPill from '../components/SelectPill';
@@ -283,7 +283,7 @@ function FillerPage() {
       return !prev;
     });
   };
-  // Попап «Находки» над «Заключением» свёрнут до одной строки — чтобы
+  // Попап «Находки» под «Заключением» свёрнут до одной строки — чтобы
   // большой попап не мешал переходить к разделам. Запоминается в этом
   // браузере; запрос автозаключения (Alt+Z) разворачивает его, иначе
   // результат был бы не виден.
@@ -521,8 +521,8 @@ const [isCoarsePointer, setIsCoarsePointer] = useState(false);
 // ~500px), и поле из нижней половины экрана оказывалось под клавиатурой;
 // iOS вдобавок сам прокручивал окно, хотя на мобильном прокручивается
 // внутренний контейнер ([data-filler-scroller]) — окно возвращаем на место.
-// Если над полем открыт попап «Находки» (у «Заключения»), поле ставится к
-// низу видимой области — попапу остаётся всё место сверху.
+// Если под полем открыт попап «Находки» (у «Заключения»), поле ставится к
+// верху видимой области — попапу остаётся всё место снизу.
 useEffect(() => {
   const vv = window.visualViewport;
   if (!vv) return;
@@ -545,7 +545,8 @@ useEffect(() => {
       const r = row.getBoundingClientRect();
       const hasPopup = !!row.querySelector('[data-findings-popup]');
       let delta = 0;
-      if (hasPopup || r.bottom > visibleBottom) delta = r.bottom - visibleBottom;
+      if (hasPopup) delta = r.top - visibleTop;
+      else if (r.bottom > visibleBottom) delta = r.bottom - visibleBottom;
       else if (r.top < visibleTop) delta = r.top - visibleTop;
       if (Math.abs(delta) > 2) scroller.scrollBy({ top: delta, behavior: 'smooth' });
     }, 120);
@@ -1362,16 +1363,12 @@ const handleClearDraft = async () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ghost, ghostContext]);
 
-  // Подсказка (ответ модели) засчитывается принятой один раз — даже если
-  // её принимали по слову несколькими нажатиями.
+  // Принятая подсказка (хотя бы одно слово) — не «отклонённая», см. выше.
   const acceptedAiGhostRef = useRef<typeof aiGhost>(null);
   const acceptGhost = (wordOnly: boolean) => {
     if (!ghost) return;
     const { fieldId, pos } = ghost;
-    if (aiGhost && acceptedAiGhostRef.current !== aiGhost) {
-      acceptedAiGhostRef.current = aiGhost;
-      phraseMemory.recordSuggestStat(fieldId, aiGhost.model, { accepted: 1 });
-    }
+    if (aiGhost) acceptedAiGhostRef.current = aiGhost;
     const insert = wordOnly ? firstWord(ghost.ghost) : ghost.ghost;
     const isStateAfter = fieldId === STATE_AFTER_FIELD_ID;
     const value: string = isStateAfter ? stateAfterText : (fieldsData[fieldId] || '');
@@ -2086,7 +2083,6 @@ initializeCollapsedState(record.fields);
     const s = suggestFromMemory(phraseMemory.memory[fieldId], lexicon, textBefore, phraseMemory.rejected[fieldId], agreement);
     if (!s) { setAiGhost(null); return; }
     setAiGhost({ fieldId, textBefore, ghost: s.text, model: s.source });
-    phraseMemory.recordSuggestStat(fieldId, s.source, { shown: 1 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ghostContext, ghost === null, lexicon, agreement]);
 
@@ -2309,6 +2305,28 @@ const findings: Finding[] = useMemo(() => {
   }
   return result;
 }, [template, originalTemplate, fieldsData, deletedFieldIds]);
+
+// Попап «Находки» открыт под «Заключением» (десктоп): если он не помещается
+// на экране, страница докручивается вниз — но не дальше, чем нужно, чтобы
+// само поле оставалось видно у верха. Пересчёт — после анимации раскрытия
+// (COLLAPSE) и при смене содержимого (вариант заключения, загрузка).
+const findingsPopupVisible = !!activeFieldId && findings.length > 0
+  && template?.fields.find((f: BuilderField) => f.id === activeFieldId)?.type === 'conclusion';
+useEffect(() => {
+  if (!findingsPopupVisible || document.documentElement.classList.contains('kb-open')) return;
+  const t = window.setTimeout(() => {
+    const popup = document.querySelector('[data-findings-popup]') as HTMLElement | null;
+    const row = popup?.closest('[data-field-id]') as HTMLElement | null;
+    if (!popup || !row) return;
+    const zone = getComfortZone();
+    const over = popup.getBoundingClientRect().bottom - (zone.bottom - 16);
+    const room = row.getBoundingClientRect().top - (zone.top + 8);
+    const delta = Math.min(over, room);
+    if (delta > 1) scrollPageBy(delta, 'smooth');
+  }, 260);
+  return () => clearTimeout(t);
+// eslint-disable-next-line react-hooks/exhaustive-deps
+}, [findingsPopupVisible, activeFieldId, findingsCollapsed, conclusionDraft, conclusionLoading]);
 
 // === АВТОЗАКЛЮЧЕНИЕ ===
 // Alt+Z или кнопка в попапе находок: модель формулирует заключение по
@@ -4257,11 +4275,11 @@ for (const f of visibleFields) {
       </button>
     </div>
 
-    {/* Находки над «Заключением»: пока в нём курсор. Клики по попапу не
+    {/* Находки под «Заключением»: пока в нём курсор. Под полем, а не над
+        ним — не закрывает строки протокола выше. Клики по попапу не
         уводят фокус из поля (preventDefault на mousedown) — можно смотреть
-        на находки и печатать заключение. Высота — не больше места над
-        строкой: при фокусе она прокручивается в центр экрана, а сверху
-        липкая шапка (~7rem). */}
+        на находки и печатать заключение. Чтобы попап поместился на экране,
+        страница докручивается (эффект у findingsPopupVisible). */}
     <AnimatePresence>
       {f.type === 'conclusion' && activeFieldId === f.id && findings.length > 0 && (
         <motion.div
@@ -4271,8 +4289,8 @@ for (const f of visibleFields) {
           data-findings-popup
           // На мобильном высота — от видимой над клавиатурой области
           // (--vv-height), а не от полной высоты экрана (vh): иначе при
-          // открытой клавиатуре попап не помещался над полем и обрезался.
-          className="absolute bottom-full left-0 right-0 mb-2 z-40 max-h-[calc(50vh-7rem)] max-lg:max-h-[min(calc(50vh-7rem),calc(var(--vv-height,100dvh)-14rem))] flex flex-col rounded-2xl bg-zinc-900 border border-white/10 shadow-2xl overflow-hidden"
+          // открытой клавиатуре попап не помещался под полем и обрезался.
+          className="absolute top-full left-0 right-0 mt-2 z-40 max-h-[calc(50vh-7rem)] max-lg:max-h-[min(calc(50vh-7rem),calc(var(--vv-height,100dvh)-14rem))] flex flex-col rounded-2xl bg-zinc-900 border border-white/10 shadow-2xl overflow-hidden"
         >
           {/* Шапка — закреплена (не прокручивается со списком); вся строка
               сворачивает/разворачивает попап. */}
@@ -4293,7 +4311,7 @@ for (const f of visibleFields) {
             )}
             <span className="ml-auto inline-flex items-center gap-1 text-zinc-400">
               {findingsCollapsed ? 'Развернуть' : 'Свернуть'}
-              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${findingsCollapsed ? 'rotate-180' : ''}`} aria-hidden="true" />
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${findingsCollapsed ? '' : 'rotate-180'}`} aria-hidden="true" />
             </span>
           </button>
 
@@ -4304,27 +4322,9 @@ for (const f of visibleFields) {
             {...COLLAPSE}
             className="min-h-0 flex flex-col overflow-hidden"
           >
-          <div className="min-h-0 overflow-y-auto px-3.5 pb-2">
-          <div className="space-y-0.5">
-            {findings.map((item, i) => (
-              <div key={item.id}>
-                {item.section && item.section !== findings[i - 1]?.section && (
-                  <div className={`${i > 0 ? 'mt-1.5' : ''} mb-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500`}>
-                    {item.section}
-                  </div>
-                )}
-                <div className="text-xs leading-snug">
-                  <span className={`text-zinc-400 ${labelsUppercase ? 'uppercase tracking-wide' : ''}`}>{item.label}:</span>{' '}
-                  <span className="text-amber-400 whitespace-pre-wrap break-words">{item.value}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-          </div>
-
-          {/* Автозаключение — внизу попапа, ближе к полю; не прокручивается
-              вместе со списком находок. */}
-          <div className="shrink-0 border-t border-white/10 px-3.5 py-2 text-xs">
+          {/* Автозаключение — сразу под шапкой, ближе к полю; не
+              прокручивается вместе со списком находок. */}
+          <div className="shrink-0 border-y border-white/10 px-3.5 py-2 text-xs">
             {conclusionDraft?.fieldId === f.id ? (
               <>
                 <div className="mb-1 flex items-center gap-1.5 text-[11px] text-zinc-500">
@@ -4376,6 +4376,24 @@ for (const f of visibleFields) {
                 <span className="text-zinc-600">Alt+Z</span>
               </button>
             )}
+          </div>
+
+          <div className="min-h-0 overflow-y-auto px-3.5 py-2">
+          <div className="space-y-0.5">
+            {findings.map((item, i) => (
+              <div key={item.id}>
+                {item.section && item.section !== findings[i - 1]?.section && (
+                  <div className={`${i > 0 ? 'mt-1.5' : ''} mb-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500`}>
+                    {item.section}
+                  </div>
+                )}
+                <div className="text-xs leading-snug">
+                  <span className={`text-zinc-400 ${labelsUppercase ? 'uppercase tracking-wide' : ''}`}>{item.label}:</span>{' '}
+                  <span className="text-amber-400 whitespace-pre-wrap break-words">{item.value}</span>
+                </div>
+              </div>
+            ))}
+          </div>
           </div>
           </motion.div>
           )}
@@ -4764,26 +4782,6 @@ for (const f of visibleFields) {
                 subtitle={fieldId === STATE_AFTER_FIELD_ID ? 'Примечание' : field?.type === 'conclusion' ? 'Заключение' : (field?.label || 'Текстовое поле')}
                 onClose={() => setPhraseMemoryFieldId(null)}
               />
-              {fieldId && phraseMemory.stats[fieldId] && (() => {
-                const byModel = phraseMemory.stats[fieldId];
-                const rows = Object.entries(byModel).length > 1
-                  ? [['Всего', sumStats(byModel)] as const, ...Object.entries(byModel)]
-                  : Object.entries(byModel);
-                return (
-                  <div className="px-6 py-3 border-b border-white/10 text-xs text-zinc-400 space-y-1">
-                    {rows.map(([model, st]) => (
-                      <div key={model} className="flex items-baseline gap-3 tabular-nums">
-                        <span className="w-40 shrink-0 truncate text-zinc-500" title={model}>{model.replace(/\/latest$/, '')}</span>
-                        <span>
-                          принято <span className="text-amber-400 font-medium">{st.shown ? Math.round((st.accepted / st.shown) * 100) : 0}%</span>
-                          {' '}подсказок ({st.accepted} из {st.shown})
-                        </span>
-                        {st.requests > 0 && <span className="ml-auto text-zinc-500">ответ ~{Math.round(st.ms / st.requests)} мс</span>}
-                      </div>
-                    ))}
-                  </div>
-                );
-              })()}
               <ModalBody className="max-h-[60vh] py-3">
                 {fieldId && field?.type === 'conclusion' && (() => {
                   const rules = phraseMemory.conclusionRules[fieldId];

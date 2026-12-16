@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import pb from '../lib/pocketbase';
 import {
-  emptyStat,
   forget as forgetPhrase,
   forgiveRejected,
   learnField,
@@ -19,8 +18,6 @@ import {
   type FieldMemory,
   type RecentTexts,
   type RejectedTexts,
-  type SuggestStat,
-  type SuggestStats,
   type TemplateMemory,
   type WordMemory,
 } from '../lib/phraseMemory';
@@ -29,7 +26,6 @@ import {
 // запись на пару user+template — см. миграции 0005/0006):
 //   data   — выученные фразы по полям (примеры формулировок для модели);
 //   recent — последние целые тексты полей;
-//   stats  — статистика ИИ-подсказок (показано/принято/время ответа);
 //   rejected — отклонённые/проигнорированные подсказки (миграция 0007);
 //   conclusion_edits / conclusion_rules — правки автозаключения врачом и
 //            сведённые из них правила (миграция 0009).
@@ -38,7 +34,7 @@ import {
 // Логика — в lib/phraseMemory.ts, UI и запрос ИИ-подсказок — в pages/filler.tsx.
 //
 // Запись создаётся лениво, при первом сохранении: просто открыть шаблон —
-// не повод заводить пустую запись. Статистика и удаления из окна
+// не повод заводить пустую запись. Отклонённые подсказки и удаления из окна
 // «Выученные фразы» сохраняются с задержкой (SAVE_DELAY_MS) — пачкой;
 // обучение после копирования протокола — сразу.
 const SAVE_DELAY_MS = 1500;
@@ -46,12 +42,11 @@ const SAVE_DELAY_MS = 1500;
 interface MemoryState {
   data: TemplateMemory;
   recent: RecentTexts;
-  stats: SuggestStats;
   rejected: RejectedTexts;
   conclusionEdits: ConclusionEdits;
   conclusionRules: ConclusionRulesMap;
 }
-const EMPTY: MemoryState = { data: {}, recent: {}, stats: {}, rejected: {}, conclusionEdits: {}, conclusionRules: {} };
+const EMPTY: MemoryState = { data: {}, recent: {}, rejected: {}, conclusionEdits: {}, conclusionRules: {} };
 
 export function usePhraseMemory(templateId: string | undefined) {
   const [state, setState] = useState<MemoryState>(EMPTY);
@@ -132,8 +127,8 @@ export function usePhraseMemory(templateId: string | undefined) {
     const userId = pb.authStore.record?.id;
     if (!userId) return;
     dirtyRef.current = false;
-    const { data, recent, stats, rejected, conclusionEdits, conclusionRules } = stateRef.current;
-    const payload = { data, recent, stats, rejected, conclusion_edits: conclusionEdits, conclusion_rules: conclusionRules };
+    const { data, recent, rejected, conclusionEdits, conclusionRules } = stateRef.current;
+    const payload = { data, recent, rejected, conclusion_edits: conclusionEdits, conclusion_rules: conclusionRules };
 
     try {
       if (recordIdRef.current) {
@@ -178,7 +173,6 @@ export function usePhraseMemory(templateId: string | undefined) {
         const loaded: MemoryState = {
           data: renormalizeMemory((rec?.data as TemplateMemory) || {}),
           recent: (rec?.recent as RecentTexts) || {},
-          stats: (rec?.stats as SuggestStats) || {},
           rejected: (rec?.rejected as RejectedTexts) || {},
           conclusionEdits: (rec?.conclusion_edits as ConclusionEdits) || {},
           conclusionRules: (rec?.conclusion_rules as ConclusionRulesMap) || {},
@@ -316,22 +310,6 @@ export function usePhraseMemory(templateId: string | undefined) {
     commit({ ...stateRef.current, data: { ...stateRef.current.data, [fieldId]: next } });
   }, [commit]);
 
-  // Счётчики ИИ-подсказок для поля и модели (добавляются к текущим).
-  const recordSuggestStat = useCallback((fieldId: string, model: string, delta: Partial<SuggestStat>) => {
-    const byModel = stateRef.current.stats[fieldId] || {};
-    const cur = byModel[model] || emptyStat();
-    const next: SuggestStat = {
-      shown: cur.shown + (delta.shown || 0),
-      accepted: cur.accepted + (delta.accepted || 0),
-      requests: cur.requests + (delta.requests || 0),
-      ms: cur.ms + (delta.ms || 0),
-    };
-    commit({
-      ...stateRef.current,
-      stats: { ...stateRef.current.stats, [fieldId]: { ...byModel, [model]: next } },
-    });
-  }, [commit]);
-
   // ИИ-подсказку отклонили (Esc) или проигнорировали (напечатали другое).
   const recordRejected = useCallback((fieldId: string, phrase: string) => {
     const list = stateRef.current.rejected[fieldId];
@@ -344,7 +322,6 @@ export function usePhraseMemory(templateId: string | undefined) {
     memory: state.data,
     words,
     recent: state.recent,
-    stats: state.stats,
     rejected: state.rejected,
     conclusionEdits: state.conclusionEdits,
     conclusionRules: state.conclusionRules,
@@ -353,7 +330,6 @@ export function usePhraseMemory(templateId: string | undefined) {
     conclusionSnapshot,
     startNewReport,
     forget,
-    recordSuggestStat,
     recordRejected,
   };
 }

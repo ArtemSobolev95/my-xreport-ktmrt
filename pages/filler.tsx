@@ -205,6 +205,9 @@ const SECTION_GLIDE_MAX_MS = 340;
 // плашка скрыта, — поле с фокусом не должно оказаться под ней.
 const SECTION_BAR_PX = 40;
 
+// Отметка в fieldsData: в «Списке» явно выбирали вариант (см. SelectPill onPick).
+const pickedKey = (fieldId: string) => `${fieldId}__picked`;
+
 // Варианты подсказки, ещё подходящие к набранному после её появления
 // (индексы в options); без options — единственный показанный.
 function ghostOptionIndices(g: { ghost: string; options?: { text: string }[] }, typed: string): number[] {
@@ -1951,11 +1954,12 @@ initializeCollapsedState(record.fields);
         });
 
         // Удаляем данные удалённых полей. Составные ключи поля (переменные
-        // формулы `${id}_var_${i}`, комментарий `${id}_comment`) — тоже его:
-        // раньше они удалялись, и после перезагрузки формулы пустели.
+        // формулы `${id}_var_${i}`, комментарий `${id}_comment`, отметка
+        // выбора в «Списке» `${id}__picked`) — тоже его: раньше они
+        // удалялись, и после перезагрузки формулы пустели.
         const currentIds = new Set(record.fields.map((f: BuilderField) => f.id));
         Object.keys(newData).forEach(key => {
-          const ownerId = key.replace(/_(var_\d+|comment)$/, '');
+          const ownerId = key.replace(/(_var_\d+|_comment|__picked)$/, '');
           if (!currentIds.has(key) && !currentIds.has(ownerId)) delete newData[key];
         });
 
@@ -2384,13 +2388,19 @@ const missingRequired = useMemo(() => {
     if (f.type !== 'text' && f.type !== 'select' && f.type !== 'conclusion') continue;
     const v = fieldsData[f.id];
     const initial = original.get(f.id)?.defaultValue ?? '';
-    if (typeof v !== 'string' || !v.trim() || v === initial) {
+    // Вариант по умолчанию, выбранный в списке заново, — тоже заполнено.
+    if (typeof v !== 'string' || !v.trim() || (v === initial && !fieldsData[pickedKey(f.id)])) {
       result.push({ id: f.id, label: f.label || (f.type === 'conclusion' ? 'Заключение' : 'Без названия') });
     }
   }
   return result;
 }, [template, originalTemplate, fieldsData, deletedFieldIds]);
 const missingRequiredIds = useMemo(() => new Set(missingRequired.map(m => m.id)), [missingRequired]);
+
+// Всё заполнили, пока попап открыт, — закрыть его, а не оставлять пустым.
+useEffect(() => {
+  if (showRequiredModal && !missingRequired.length) setShowRequiredModal(false);
+}, [showRequiredModal, missingRequired.length]);
 
 // true — можно выдавать протокол; иначе показывает попап.
 const checkRequired = (): boolean => {
@@ -4264,6 +4274,10 @@ for (const f of visibleFields) {
           value={fieldsData[f.id] || ''}
           options={f.options || []}
           onChange={v => updateField(f.id, v)}
+          // Явный выбор — отметка в fieldsData (сохраняется в черновике):
+          // обязательный «Список» с вариантом по умолчанию заполнен, если
+          // этот вариант выбрали заново (missingRequired).
+          onPick={() => setFieldsData(prev => (prev[pickedKey(f.id)] ? prev : { ...prev, [pickedKey(f.id)]: true }))}
           onFocus={() => handleFocus(f.id, null)}
           onBlur={handleBlur}
           tabIndex={fieldTabIndex(f.id, isSectionCollapsed)}

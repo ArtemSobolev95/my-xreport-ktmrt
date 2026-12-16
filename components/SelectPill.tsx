@@ -19,6 +19,10 @@ interface SelectPillProps {
   value: string;
   options: string[];
   onChange: (value: string) => void;
+  // Любой явный выбор, в том числе уже выбранного варианта (onChange тогда
+  // не вызывается): так страница узнаёт, что вариант по умолчанию
+  // подтвердили, а не просто оставили.
+  onPick?: (value: string) => void;
   onFocus?: () => void;
   onBlur?: () => void;
   // Навигация страницы (Tab между полями) — когда список закрыт.
@@ -28,7 +32,7 @@ interface SelectPillProps {
 }
 
 const SelectPill = forwardRef<HTMLButtonElement, SelectPillProps>(function SelectPill(
-  { value, options, onChange, onFocus, onBlur, onKeyDown, tabIndex, placeholder = 'выберите вариант…' },
+  { value, options, onChange, onPick, onFocus, onBlur, onKeyDown, tabIndex, placeholder = 'выберите вариант…' },
   ref,
 ) {
   const [open, setOpen] = useState(false);
@@ -49,6 +53,7 @@ const SelectPill = forwardRef<HTMLButtonElement, SelectPillProps>(function Selec
   const choose = (index: number) => {
     const next = items[index];
     if (next !== undefined && next !== value) onChange(next);
+    if (next !== undefined) onPick?.(next);
     setOpen(false);
   };
 

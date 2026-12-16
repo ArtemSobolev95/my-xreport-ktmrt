@@ -298,6 +298,7 @@ function HomePage() {
           <Link
             href="/builder"
             tabIndex={-1}
+            data-anim="turn90"
             className="h-9 px-3.5 shrink-0 inline-flex items-center gap-1.5 rounded-lg text-sm font-medium bg-amber-400 text-zinc-950 hover:bg-amber-300 transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" strokeWidth={2} />
@@ -340,6 +341,10 @@ function HomePage() {
                       exit={{ opacity: 0, scale: 0.98 }}
                       transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
                       data-template-index={idx}
+                      // Иконка документа «подпрыгивает», когда карточку
+                      // выбирают — мышью или стрелками (styles/globals.css).
+                      data-anim="hop"
+                      data-active={isSelected ? '' : undefined}
                       onMouseEnter={() => setSelectedIndex(idx)}
                       // Карточка целиком — «Заполнить» (одним кликом).
                       onClick={() => openFiller(t)}
@@ -349,7 +354,7 @@ function HomePage() {
                       } ${menuFor === item.key ? 'z-30' : ''}`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <FileText className={`w-4 h-4 shrink-0 ${isSelected ? 'text-amber-400' : 'text-zinc-600'}`} strokeWidth={1.75} />
+                        <FileText data-anim-icon className={`w-4 h-4 shrink-0 ${isSelected ? 'text-amber-400' : 'text-zinc-600'}`} strokeWidth={1.75} />
                         <span className={`flex-1 min-w-0 text-sm leading-snug line-clamp-2 break-words ${isSelected ? 'text-white' : 'text-zinc-200'}`}>
                           {t.title}
                         </span>
@@ -369,6 +374,7 @@ function HomePage() {
                             href={`/builder?edit=${t.id}`}
                             tabIndex={-1}
                             className={`${ICON_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`}
+                            data-anim={mine ? 'scribble' : 'shift'}
                             data-tip={mine ? 'Редактировать (Shift+Enter)' : 'Создать копию (Shift+Enter)'}
                           >
                             {mine ? <Pencil className="w-4 h-4" strokeWidth={1.75} /> : <Copy className="w-4 h-4" strokeWidth={1.75} />}
@@ -381,6 +387,7 @@ function HomePage() {
                                 onClick={() => setMenuFor(menuFor === item.key ? null : item.key)}
                                 aria-label="Ещё"
                                 aria-expanded={menuFor === item.key}
+                                data-anim="pop"
                                 className={`${ICON_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10 ${menuFor === item.key ? 'bg-white/10 text-white' : ''}`}
                               >
                                 <MoreHorizontal className="w-4 h-4" strokeWidth={1.75} />
@@ -397,6 +404,7 @@ function HomePage() {
                                     <button
                                       type="button"
                                       onClick={() => { setMenuFor(null); togglePublic(t); }}
+                                      data-anim="spin-y"
                                       className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-zinc-200 hover:bg-white/10 cursor-pointer"
                                     >
                                       <Globe className="w-4 h-4 text-zinc-400" strokeWidth={1.75} />
@@ -405,6 +413,7 @@ function HomePage() {
                                     <button
                                       type="button"
                                       onClick={() => { setMenuFor(null); deleteTemplate(t.id, t.title); }}
+                                      data-anim="wiggle"
                                       className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-red-400 hover:bg-red-400/10 cursor-pointer"
                                     >
                                       <Trash2 className="w-4 h-4" strokeWidth={1.75} />

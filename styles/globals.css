@@ -254,72 +254,178 @@ html[data-palette="rose"] {
   --color-amber-400: oklch(71.2% 0.194 13.428);
 }
 
-/* Анимированные иконки дока (страница заполнения, pages/filler.tsx):
-   при наведении иконка коротко показывает своё действие. Кнопка —
-   [data-anim="…"], анимируется её <svg>. Проигрывается один раз на каждое
-   наведение; при нажатии кнопка чуть «вдавливается». */
-[data-anim] svg {
+/* Анимированные иконки: при наведении иконка коротко показывает своё
+   действие. Кнопка — [data-anim="<вид>"], анимируется её собственная <svg>
+   (прямой потомок) или помеченная [data-anim-icon] внутри. Проигрывается
+   один раз на каждое наведение; [data-active] (карточка, выбранная
+   стрелками) запускает её так же. При нажатии иконка чуть «вдавливается».
+   Используется в доках страницы заполнения и конструктора, в шапке
+   конструктора и на странице выбора шаблонов.
+
+   Виды: shift — сдвиг вверх-влево (копия), tilt — покачивание (проверить),
+   drop — «падение» вниз (сохранить), spin-back — оборот против часовой
+   (сброс), turn — пол-оборота (шестерёнка), turn90 — четверть оборота
+   (плюс), pop — вспышка, scribble — карандаш «пишет», hop — прыжок,
+   wiggle — тряска (удалить), spin-y — оборот вокруг вертикальной оси
+   (глобус), nudge-left / nudge-right — толчок стрелки, pop-in — появление
+   (сам элемент, при показе). */
+[data-anim] > svg,
+[data-anim] [data-anim-icon] {
   transform-origin: 50% 50%;
 }
-[data-anim]:active svg {
+[data-anim]:active > svg,
+[data-anim]:active [data-anim-icon] {
   scale: 0.85;
   transition: scale 0.1s ease-out;
 }
-/* Копировать — «отпечаток» сдвигается вверх-влево и возвращается. */
-[data-anim="copy"]:hover svg { animation: dock-copy 0.5s ease-out; }
-@keyframes dock-copy {
+[data-anim="shift"]:hover > svg,
+[data-anim="shift"]:hover [data-anim-icon],
+[data-anim="shift"][data-active] > svg,
+[data-anim="shift"][data-active] [data-anim-icon] {
+  animation: anim-shift 0.5s ease-out;
+}
+[data-anim="tilt"]:hover > svg,
+[data-anim="tilt"]:hover [data-anim-icon],
+[data-anim="tilt"][data-active] > svg,
+[data-anim="tilt"][data-active] [data-anim-icon] {
+  animation: anim-tilt 0.55s ease-in-out;
+}
+[data-anim="drop"]:hover > svg,
+[data-anim="drop"]:hover [data-anim-icon],
+[data-anim="drop"][data-active] > svg,
+[data-anim="drop"][data-active] [data-anim-icon] {
+  animation: anim-drop 0.7s ease-in-out;
+}
+[data-anim="spin-back"]:hover > svg,
+[data-anim="spin-back"]:hover [data-anim-icon],
+[data-anim="spin-back"][data-active] > svg,
+[data-anim="spin-back"][data-active] [data-anim-icon] {
+  animation: anim-spin-back 0.6s cubic-bezier(0.32, 0.72, 0, 1);
+}
+[data-anim="turn"]:hover > svg,
+[data-anim="turn"]:hover [data-anim-icon],
+[data-anim="turn"][data-active] > svg,
+[data-anim="turn"][data-active] [data-anim-icon] {
+  animation: anim-turn 0.8s cubic-bezier(0.32, 0.72, 0, 1);
+}
+[data-anim="turn90"]:hover > svg,
+[data-anim="turn90"]:hover [data-anim-icon],
+[data-anim="turn90"][data-active] > svg,
+[data-anim="turn90"][data-active] [data-anim-icon] {
+  animation: anim-turn90 0.4s cubic-bezier(0.32, 0.72, 0, 1);
+}
+[data-anim="pop"]:hover > svg,
+[data-anim="pop"]:hover [data-anim-icon],
+[data-anim="pop"][data-active] > svg,
+[data-anim="pop"][data-active] [data-anim-icon] {
+  animation: anim-pop 0.6s ease-out;
+}
+[data-anim="scribble"]:hover > svg,
+[data-anim="scribble"]:hover [data-anim-icon],
+[data-anim="scribble"][data-active] > svg,
+[data-anim="scribble"][data-active] [data-anim-icon] {
+  animation: anim-scribble 0.6s ease-in-out;
+}
+[data-anim="hop"]:hover > svg,
+[data-anim="hop"]:hover [data-anim-icon],
+[data-anim="hop"][data-active] > svg,
+[data-anim="hop"][data-active] [data-anim-icon] {
+  animation: anim-hop 0.5s ease-out;
+}
+[data-anim="wiggle"]:hover > svg,
+[data-anim="wiggle"]:hover [data-anim-icon],
+[data-anim="wiggle"][data-active] > svg,
+[data-anim="wiggle"][data-active] [data-anim-icon] {
+  animation: anim-wiggle 0.5s ease-in-out;
+}
+[data-anim="spin-y"]:hover > svg,
+[data-anim="spin-y"]:hover [data-anim-icon],
+[data-anim="spin-y"][data-active] > svg,
+[data-anim="spin-y"][data-active] [data-anim-icon] {
+  animation: anim-spin-y 0.7s ease-in-out;
+}
+[data-anim="nudge-left"]:hover > svg,
+[data-anim="nudge-left"]:hover [data-anim-icon],
+[data-anim="nudge-left"][data-active] > svg,
+[data-anim="nudge-left"][data-active] [data-anim-icon] {
+  animation: anim-nudge-left 0.5s ease-in-out;
+}
+[data-anim="nudge-right"]:hover > svg,
+[data-anim="nudge-right"]:hover [data-anim-icon],
+[data-anim="nudge-right"][data-active] > svg,
+[data-anim="nudge-right"][data-active] [data-anim-icon] {
+  animation: anim-nudge-right 0.5s ease-in-out;
+}
+[data-anim="pop-in"] > svg { animation: anim-pop-in 0.4s cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+@keyframes anim-shift {
   40% { transform: translate(-2px, -2px); }
   100% { transform: translate(0, 0); }
 }
-/* Проверить — покачивание, как галочка «проверено». */
-[data-anim="check"]:hover svg { animation: dock-check 0.55s ease-in-out; }
-@keyframes dock-check {
+@keyframes anim-tilt {
   25% { transform: rotate(-10deg); }
   60% { transform: rotate(8deg); }
   100% { transform: rotate(0); }
 }
-/* Сохранить — стрелка «падает» вниз дважды. */
-[data-anim="download"]:hover svg { animation: dock-download 0.7s ease-in-out; }
-@keyframes dock-download {
+@keyframes anim-drop {
   25%, 75% { transform: translateY(3px); }
   50%, 100% { transform: translateY(0); }
 }
-/* Сбросить — полный оборот против часовой. */
-[data-anim="reset"]:hover svg { animation: dock-reset 0.6s cubic-bezier(0.32, 0.72, 0, 1); }
-@keyframes dock-reset {
+@keyframes anim-spin-back {
   from { transform: rotate(0); }
   to { transform: rotate(-360deg); }
 }
-/* Автокоррекции — шестерёнка проворачивается на 180° (при любом чётном
-   числе зубцов конец совпадает с началом — без скачка в конце). */
-[data-anim="settings"]:hover svg { animation: dock-settings 0.8s cubic-bezier(0.32, 0.72, 0, 1); }
-@keyframes dock-settings {
+/* 180° / 90° — конец совпадает с началом (шестерёнка с чётным числом
+   зубцов, плюс), без скачка в конце. */
+@keyframes anim-turn {
   from { transform: rotate(0); }
   to { transform: rotate(180deg); }
 }
-/* Выученные фразы — искры вспыхивают. */
-[data-anim="sparkles"]:hover svg { animation: dock-sparkles 0.6s ease-out; }
-@keyframes dock-sparkles {
+@keyframes anim-turn90 {
+  from { transform: rotate(0); }
+  to { transform: rotate(90deg); }
+}
+@keyframes anim-pop {
   35% { transform: scale(1.2) rotate(12deg); }
   100% { transform: scale(1) rotate(0); }
 }
-/* Редактировать — карандаш «пишет». */
-[data-anim="edit"]:hover svg { animation: dock-edit 0.6s ease-in-out; }
-@keyframes dock-edit {
+@keyframes anim-scribble {
   20% { transform: rotate(-12deg) translate(-1px, 1px); }
   45% { transform: rotate(6deg) translate(1px, 0); }
   70% { transform: rotate(-6deg) translate(0, 1px); }
   100% { transform: rotate(0) translate(0, 0); }
 }
-/* К списку шаблонов — домик подпрыгивает. */
-[data-anim="home"]:hover svg { animation: dock-home 0.5s ease-out; }
-@keyframes dock-home {
+@keyframes anim-hop {
   35% { transform: translateY(-3px); }
   65% { transform: translateY(0) scaleY(0.92); }
   100% { transform: translateY(0) scaleY(1); }
 }
+@keyframes anim-wiggle {
+  20% { transform: rotate(-12deg); }
+  40% { transform: rotate(10deg); }
+  60% { transform: rotate(-6deg); }
+  80% { transform: rotate(4deg); }
+  100% { transform: rotate(0); }
+}
+@keyframes anim-spin-y {
+  from { transform: perspective(40px) rotateY(0); }
+  to { transform: perspective(40px) rotateY(360deg); }
+}
+@keyframes anim-nudge-left {
+  40% { transform: translateX(-3px); }
+  100% { transform: translateX(0); }
+}
+@keyframes anim-nudge-right {
+  40% { transform: translateX(3px); }
+  100% { transform: translateX(0); }
+}
+@keyframes anim-pop-in {
+  from { transform: scale(0); }
+  to { transform: scale(1); }
+}
 @media (prefers-reduced-motion: reduce) {
-  [data-anim] svg {
+  [data-anim] > svg,
+  [data-anim] [data-anim-icon] {
     animation: none !important;
   }
 }

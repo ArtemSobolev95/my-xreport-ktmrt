@@ -73,12 +73,13 @@ const DynamicUserHeader = dynamic(() => import('../../components/UserHeader'), {
 const TOOL_ICON_CLASS = 'w-[18px] h-[18px]';
 // «Число», «Чекбокс» и «Шкала» больше не создаются — их заменяет текстовое
 // поле с быстрыми кнопками (старые шаблоны преобразуются при загрузке).
+// anim — анимация иконки при наведении (styles/globals.css, data-anim).
 const availableFields = [
-  { type: 'header' as FieldType, label: 'Заголовок', icon: <Heading className={TOOL_ICON_CLASS} strokeWidth={1.75} /> },
-  { type: 'text' as FieldType, label: 'Текст', icon: <Type className={TOOL_ICON_CLASS} strokeWidth={1.75} /> },
-  { type: 'select' as FieldType, label: 'Список', icon: <List className={TOOL_ICON_CLASS} strokeWidth={1.75} /> },
-  { type: 'formula' as FieldType, label: 'Формула', icon: <Calculator className={TOOL_ICON_CLASS} strokeWidth={1.75} /> },
-  { type: 'conclusion' as FieldType, label: 'Заключение', icon: <ClipboardCheck className={TOOL_ICON_CLASS} strokeWidth={1.75} /> },
+  { type: 'header' as FieldType, label: 'Заголовок', anim: 'hop', icon: <Heading className={TOOL_ICON_CLASS} strokeWidth={1.75} /> },
+  { type: 'text' as FieldType, label: 'Текст', anim: 'scribble', icon: <Type className={TOOL_ICON_CLASS} strokeWidth={1.75} /> },
+  { type: 'select' as FieldType, label: 'Список', anim: 'drop', icon: <List className={TOOL_ICON_CLASS} strokeWidth={1.75} /> },
+  { type: 'formula' as FieldType, label: 'Формула', anim: 'pop', icon: <Calculator className={TOOL_ICON_CLASS} strokeWidth={1.75} /> },
+  { type: 'conclusion' as FieldType, label: 'Заключение', anim: 'tilt', icon: <ClipboardCheck className={TOOL_ICON_CLASS} strokeWidth={1.75} /> },
 ];
 
 // "1 фраза / 2 фразы / 5 фраз"
@@ -1449,6 +1450,7 @@ setSavedSnapshot(JSON.stringify({ title: record.title || "Новый шабло�
             <button
               onClick={goToList}
               aria-label="К списку шаблонов"
+              data-anim="nudge-left"
               className="h-8 -ml-2.5 px-2.5 shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-lg text-sm text-zinc-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -1462,7 +1464,7 @@ setSavedSnapshot(JSON.stringify({ title: record.title || "Новый шабло�
                 </span>
               )}
               {!isDirty && justSaved && (
-                <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-emerald-400">
+                <span data-anim="pop-in" className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-emerald-400">
                   <Check className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Сохранено</span>
                 </span>
@@ -1473,6 +1475,7 @@ setSavedSnapshot(JSON.stringify({ title: record.title || "Новый шабло�
                 <button
                   onClick={() => setIsPublic(v => !v)}
                   aria-pressed={isPublic}
+                  data-anim="spin-y"
                   className={`h-8 px-3 shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
                     isPublic
                       ? 'bg-amber-400/10 border-amber-400 text-amber-400'
@@ -1487,6 +1490,7 @@ setSavedSnapshot(JSON.stringify({ title: record.title || "Новый шабло�
               <button
                 onClick={goToFiller}
                 aria-label="Заполнить"
+                data-anim="nudge-right"
                 className="h-8 px-3 shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-lg text-sm text-zinc-300 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
               >
                 <span className="hidden sm:inline">Заполнить</span>
@@ -1495,6 +1499,7 @@ setSavedSnapshot(JSON.stringify({ title: record.title || "Новый шабло�
               <button
                 onClick={handleSaveClick}
                 disabled={isSaving}
+                data-anim="drop"
                 className="h-8 px-3.5 shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-lg text-sm font-medium bg-amber-400 text-zinc-950 hover:bg-amber-300 disabled:opacity-50 transition-colors cursor-pointer"
               >
                 <Save className="w-4 h-4" />
@@ -1516,6 +1521,7 @@ setSavedSnapshot(JSON.stringify({ title: record.title || "Новый шабло�
                 key={item.type}
                 onClick={() => addField(item.type)}
                 className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-amber-400 hover:bg-white/10`}
+                data-anim={item.anim}
                 data-tip={`${item.label} — добавить`}
                 aria-label={`Добавить: ${item.label}`}
               >

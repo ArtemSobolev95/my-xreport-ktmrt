@@ -25,6 +25,8 @@ import CollapseRow from '../components/CollapseRow';
 import SmoothHeight from '../components/SmoothHeight';
 import { recordTemplateUse } from '../lib/templateUsage';
 import NoteViewer, { isImageUrl } from '../components/NoteViewer';
+import AbbreviationEditor, { type AbbreviationDraft } from '../components/AbbreviationEditor';
+import { parseVariants } from '../lib/abbreviationVariants';
 import AnimatedModal, { ModalBody, ModalButton, ModalFooter, ModalHeader, MODAL_INPUT_CLASS } from '../components/AnimatedModal';
 import { DURATION, EASE, FADE, COLLAPSE } from '../lib/motion';
 import { randomId } from '../lib/randomId';
@@ -253,7 +255,6 @@ function FillerPage() {
     categories,
     saveData,
     addNewGroup: addNewGroupData,
-    addNewAbbreviation: addNewAbbreviationData,
     deleteCategory: deleteCategoryData,
     deleteAbbreviation,
     recordUsage,
@@ -313,10 +314,10 @@ function FillerPage() {
   };
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Все');
-  const [newAbbrText, setNewAbbrText] = useState('');
-  const [newFullText, setNewFullText] = useState('');
-  const [editingAbbrKey, setEditingAbbrKey] = useState<string | null>(null);
-  const [editingFullKey, setEditingFullKey] = useState<string | null>(null);
+  // Редактор сокращения в «Автокоррекциях» (components/AbbreviationEditor.tsx):
+  // key null — новое; nonce — пересоздать форму (после сохранения).
+  const [abbrEditor, setAbbrEditor] = useState<{ key: string | null; nonce: number } | null>(null);
+  const abbrEditorDirtyRef = useRef(false);
   const [variantSelector, setVariantSelector] = useState<{
   fieldId: string;
   variants: string[];
@@ -2978,16 +2979,6 @@ const resetTextareaHeights = (values?: Record<string, unknown>) => {
   });
 };
 
-const parseVariants = (text: string): { prefix: string; variants: string[] } | null => {
-  const match = text.match(/^(.*)\{([^}]+)\}$/);
-  if (!match) return null;
-
-  const prefix = match[1];
-  const variants = match[2].split('|').map(v => v.trim()).filter(Boolean);
-  
-  return variants.length > 1 ? { prefix, variants } : null;
-};
-
 // Текст поля после сокращения: «Примечание» живёт в своём состоянии (окно),
 // остальные поля — в fieldsData.
 const setFieldText = (fieldId: string, text: string) => {
@@ -3195,16 +3186,6 @@ const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>, fieldId: str
     if (!lower) return undefined;
     return Object.keys(abbreviations).find(k => k.toLowerCase() === lower);
   };
-  const duplicateAbbrKey = findAbbreviationKey(newAbbrText);
-
-  const addNewAbbreviation = () => {
-    const key = newAbbrText.trim();
-    const full = newFullText.trim();
-    if (!key || !full || findAbbreviationKey(key)) return;
-    addNewAbbreviationData(key, full, selectedCategory);
-    setNewAbbrText('');
-    setNewFullText('');
-  };
 
   const deleteCategory = (cat: string) => {
     deleteCategoryData(cat);
@@ -3247,39 +3228,50 @@ const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>, fieldId: str
     if (ok) deleteCategory(cat);
   };
 
+  // Открыть сокращение (key) или новое (null) в редакторе. Несохранённые
+  // правки текущего — только с подтверждением.
+  const openAbbrEditor = async (key: string | null) => {
+    if (abbrEditor && abbrEditor.key === key && key !== null) return;
+    if (abbrEditorDirtyRef.current) {
+      const ok = await dialog.confirm('Изменения в открытом сокращении не сохранены.', {
+        title: 'Не сохранять изменения?', confirmText: 'Не сохранять', danger: true,
+      });
+      if (!ok) return;
+    }
+    abbrEditorDirtyRef.current = false;
+    setAbbrEditor(prev => ({ key, nonce: (prev?.nonce ?? 0) + 1 }));
+  };
+  const closeAbbrEditor = useCallback(() => {
+    abbrEditorDirtyRef.current = false;
+    setAbbrEditor(null);
+  }, []);
+  const setAbbrEditorDirty = useCallback((dirty: boolean) => { abbrEditorDirtyRef.current = dirty; }, []);
+
+  // Сохранение из редактора: новое, правка, переименование (id строки для
+  // анимации переезжает на новое имя), смена группы.
+  const saveAbbreviation = (oldKey: string | null, d: AbbreviationDraft) => {
+    const next = { ...abbreviations };
+    const prev = oldKey ? next[oldKey] : undefined;
+    if (oldKey && oldKey !== d.key) {
+      delete next[oldKey];
+      moveRowId(rowIds.abbreviations, oldKey, d.key);
+    }
+    next[d.key] = { full: d.full, category: d.category, usage: prev?.usage ?? 0 };
+    saveData(next, categories.includes(d.category) ? categories : [...categories, d.category]);
+    abbrEditorDirtyRef.current = false;
+    setAbbrEditor(p => ({ key: d.key, nonce: (p?.nonce ?? 0) + 1 }));
+  };
+
   const confirmDeleteAbbreviation = async (abbr: string) => {
     const ok = await dialog.confirm(
       `Сокращение «${abbr}» будет удалено без возможности восстановления.`,
       { title: 'Удалить сокращение?', confirmText: 'Удалить', danger: true }
     );
-    if (ok) deleteAbbreviation(abbr);
+    if (!ok) return;
+    deleteAbbreviation(abbr);
+    if (abbrEditor?.key === abbr) closeAbbrEditor();
   };
 
-  // Переименование сокращения — не перезаписывая другое с тем же именем.
-  const renameAbbreviation = (oldKey: string, rawNewKey: string) => {
-    const newKey = rawNewKey.trim();
-    if (!newKey || newKey === oldKey) return;
-    const existing = findAbbreviationKey(newKey);
-    // Смена только регистра того же сокращения — не дубль.
-    if (existing && existing !== oldKey) {
-      dialog.alert(
-        `Сокращение «${existing}» уже есть в группе «${abbreviations[existing].category}». Выберите другое имя.`,
-        { title: 'Такое сокращение уже есть' }
-      );
-      return;
-    }
-    const next = { ...abbreviations };
-    next[newKey] = next[oldKey];
-    delete next[oldKey];
-    moveRowId(rowIds.abbreviations, oldKey, newKey);
-    saveData(next, categories);
-  };
-
-  const updateAbbreviationPhrase = (key: string, rawFull: string) => {
-    const full = rawFull.trim();
-    if (!full || full === abbreviations[key]?.full) return;
-    saveData({ ...abbreviations, [key]: { ...abbreviations[key], full } }, categories);
-  };
 
   const renameCategory = (cat: string, rawName: string) => {
     const newName = rawName.trim();
@@ -5450,7 +5442,7 @@ for (const f of visibleFields) {
         open={showAbbrModal}
         onClose={() => setShowAbbrModal(false)}
         size="xl"
-        className="h-[min(560px,calc(100dvh-1rem))] sm:h-[min(560px,calc(100dvh-2rem))]"
+        className="max-w-5xl! h-[min(600px,calc(100dvh-1rem))] sm:h-[min(600px,calc(100dvh-2rem))]"
         onKeyDown={(e) => {
           if (e.key === 'Escape') setShowAbbrModal(false);
         }}
@@ -5482,7 +5474,7 @@ for (const f of visibleFields) {
             а не колонкой сбоку (та забирала больше половины ширины). */}
         <div className="flex flex-col sm:flex-row flex-1 min-h-0">
           {/* Группы */}
-          <div className="sm:w-56 shrink-0 max-sm:max-h-40 border-b sm:border-b-0 sm:border-r border-white/10 p-3 flex flex-col">
+          <div className={`sm:w-56 shrink-0 max-sm:max-h-40 border-b sm:border-b-0 sm:border-r border-white/10 p-3 flex flex-col ${abbrEditor ? 'max-sm:hidden' : ''}`}>
             {/* Отступ между строками — pb внутри строки, а не space-y (см.
                 CollapseRow). */}
             <div className="flex-1 overflow-y-auto">
@@ -5572,201 +5564,98 @@ for (const f of visibleFields) {
             </button>
           </div>
 
-          {/* Сокращения */}
-          <div className="flex-1 min-w-0 flex flex-col">
-            <div className="px-4 pt-4 pb-3">
-              <div className="relative">
+          {/* Список сокращений и редактор выбранного (на телефоне редактор —
+              вместо списка). Один размер шрифта во всех строках. */}
+          <div className="flex-1 min-w-0 min-h-0 flex">
+          <div className={`flex-1 min-w-0 flex flex-col ${abbrEditor ? 'max-sm:hidden' : ''}`}>
+            <div className="px-4 pt-4 pb-3 flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 pointer-events-none" />
                 <input
                   type="text"
-                  placeholder="Поиск по сокращению или фразе"
+                  placeholder="Поиск"
                   value={searchTerm}
                   onChange={e => setSearchTerm(e.target.value)}
-                  className={`${MODAL_INPUT_CLASS} pl-9`}
+                  className={`${MODAL_INPUT_CLASS} h-9 pl-9`}
                 />
               </div>
+              <ModalButton variant="primary" className="shrink-0" onClick={() => openAbbrEditor(null)}>
+                <Plus className="w-4 h-4" />
+                <span className="max-sm:hidden">Новое</span>
+              </ModalButton>
             </div>
 
-            {filteredAbbreviations.length > 0 && (
-              <div className="flex items-center gap-3 px-7 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                <span className="w-24 shrink-0">Сокращение</span>
-                <span className="flex-1">Фраза</span>
-                <span className="max-sm:hidden shrink-0">Использований</span>
-                <span className="w-6 shrink-0" aria-hidden="true" />
-              </div>
-            )}
-
-            <div className="flex-1 overflow-y-auto px-4 pb-2">
+            <div className="flex-1 overflow-y-auto px-2 pb-2">
               {filteredAbbreviations.length === 0 && (
                 <div className="h-full flex flex-col items-center justify-center text-center px-6">
                   <div className="text-sm font-medium text-zinc-300">
                     {searchTerm ? 'Ничего не найдено' : 'Сокращений пока нет'}
                   </div>
                   <div className="mt-1 max-w-xs text-sm text-zinc-500">
-                    {searchTerm
-                      ? 'Попробуйте изменить запрос.'
-                      : 'Добавьте первое сокращение в строке внизу.'}
+                    {searchTerm ? 'Попробуйте изменить запрос.' : 'Нажмите «Новое», чтобы добавить первое.'}
                   </div>
                 </div>
               )}
-              {/* AnimatePresence — всегда, а не вместо пустого состояния:
-                  иначе первое сокращение в пустом списке монтировало бы его
-                  заново (initial={false}) и появлялось без анимации.
-                  key по группе+поиску: при смене фильтра список
-                  пересоздаётся без анимации — иначе все строки разом
-                  "переливались" бы на каждое нажатие в поиске. Анимируются
-                  только добавление и удаление. */}
-                <AnimatePresence key={`${selectedCategory}|${searchTerm}`} initial={false}>
+              {/* key по группе+поиску: при смене фильтра список пересоздаётся
+                  без анимации; анимируются только добавление и удаление. */}
+              <AnimatePresence key={`${selectedCategory}|${searchTerm}`} initial={false}>
                 {filteredAbbreviations.map(([abbr, info]) => {
                   const parsed = parseVariants(info.full);
+                  const isOpen = abbrEditor?.key === abbr;
                   return (
                     <CollapseRow key={rowId(rowIds.abbreviations, abbr)}>
-                    <div className="group/row flex items-center gap-3 px-3 py-1.5 rounded-lg hover:bg-white/5 transition-colors text-sm">
-                      {editingAbbrKey === abbr ? (
-                        <input
-                          autoFocus
-                          type="text"
-                          defaultValue={abbr}
-                          onBlur={(e) => {
-                            if (!cancelInlineEditRef.current) renameAbbreviation(abbr, e.target.value);
-                            setEditingAbbrKey(null);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') e.currentTarget.blur();
-                            if (e.key === 'Escape') {
-                              e.stopPropagation();
-                              cancelInlineEditRef.current = true;
-                              setEditingAbbrKey(null);
-                            }
-                          }}
-                          className="w-24 shrink-0 h-7 -mx-1.5 px-1.5 bg-white/5 rounded-md text-sm font-medium text-white focus:outline-none"
-                        />
-                      ) : (
-                        <button
-                          onClick={() => { cancelInlineEditRef.current = false; setEditingAbbrKey(abbr); }}
-                          className="w-24 shrink-0 h-7 -mx-1.5 px-1.5 rounded-md text-left font-medium text-white truncate hover:bg-white/5 cursor-text"
-                        >
-                          {abbr}
-                        </button>
-                      )}
-
-                      {editingFullKey === abbr ? (
-                        <input
-                          autoFocus
-                          type="text"
-                          defaultValue={info.full}
-                          onBlur={(e) => {
-                            if (!cancelInlineEditRef.current) updateAbbreviationPhrase(abbr, e.target.value);
-                            setEditingFullKey(null);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') e.currentTarget.blur();
-                            if (e.key === 'Escape') {
-                              e.stopPropagation();
-                              cancelInlineEditRef.current = true;
-                              setEditingFullKey(null);
-                            }
-                          }}
-                          className="flex-1 min-w-0 h-7 -mx-1.5 px-1.5 bg-white/5 rounded-md text-sm text-white focus:outline-none"
-                        />
-                      ) : (
-                        <button
-                          onClick={() => { cancelInlineEditRef.current = false; setEditingFullKey(abbr); }}
-                          className="flex-1 min-w-0 h-7 -mx-1.5 px-1.5 rounded-md text-left text-zinc-200 hover:bg-white/5 cursor-text flex items-center gap-1.5 overflow-hidden"
-                        >
-                          {/* Варианты {a|b|c} — метками, а не сырым текстом */}
+                      <button
+                        type="button"
+                        onClick={() => openAbbrEditor(abbr)}
+                        aria-current={isOpen || undefined}
+                        className={`w-full flex items-baseline gap-3 px-3 py-2 rounded-lg text-left text-sm transition-colors cursor-pointer ${
+                          isOpen ? 'bg-white/10' : 'hover:bg-white/5'
+                        }`}
+                      >
+                        <span className="w-20 shrink-0 truncate font-medium text-white">{abbr}</span>
+                        <span className="flex-1 min-w-0 truncate text-zinc-400">
                           {parsed ? (
                             <>
-                              {parsed.prefix && <span className="truncate">{parsed.prefix}</span>}
-                              {parsed.variants.map((v, i) => (
-                                <span key={i} className="shrink-0 px-1.5 py-0.5 rounded-md bg-white/10 text-xs text-zinc-200">{v}</span>
-                              ))}
+                              {parsed.prefix}
+                              <span className="text-zinc-200">{parsed.variants.join(' / ')}</span>
                             </>
-                          ) : (
-                            <span className="truncate">{info.full}</span>
-                          )}
-                        </button>
-                      )}
-
-                      {selectedCategory === 'Все' && (
-                        <span className="shrink-0 px-2 py-0.5 rounded-md bg-white/5 text-xs text-zinc-400">{info.category}</span>
-                      )}
-
-                      <span className="max-sm:hidden shrink-0 w-[88px] text-right text-xs text-zinc-500 tabular-nums">{info.usage || 0}</span>
-
-                      <button
-                        onClick={() => confirmDeleteAbbreviation(abbr)}
-                        className="w-6 h-6 shrink-0 flex items-center justify-center rounded-md text-zinc-500 hover:text-red-400 hover:bg-white/10 opacity-0 group-hover/row:opacity-100 pointer-coarse:opacity-100 focus-visible:opacity-100 transition-[color,opacity] cursor-pointer"
-                        aria-label="Удалить сокращение"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
+                          ) : info.full}
+                        </span>
+                        {selectedCategory === 'Все' && (
+                          <span className="max-sm:hidden shrink-0 max-w-28 truncate text-zinc-600">{info.category}</span>
+                        )}
                       </button>
-                    </div>
                     </CollapseRow>
                   );
                 })}
-                </AnimatePresence>
+              </AnimatePresence>
             </div>
+          </div>
 
-            {/* Добавление */}
-            <div className="px-4 py-3 border-t border-white/10">
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={newAbbrText}
-                  onChange={e => setNewAbbrText(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') addNewAbbreviation();
-                  }}
-                  placeholder="Сокращение"
-                  aria-invalid={!!duplicateAbbrKey}
-                  className={`${MODAL_INPUT_CLASS.replace('w-full', 'w-36').replace('h-10', 'h-9')} shrink-0 ${
-                    duplicateAbbrKey ? 'border-red-400/60! focus:border-red-400/80!' : ''
-                  }`}
-                />
-                <input
-                  type="text"
-                  value={newFullText}
-                  onChange={e => setNewFullText(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') addNewAbbreviation();
-                  }}
-                  placeholder="Фраза"
-                  className={MODAL_INPUT_CLASS.replace('h-10', 'h-9')}
-                />
-                <ModalButton
-                  variant="primary"
-                  className="shrink-0"
-                  onClick={addNewAbbreviation}
-                  disabled={!newAbbrText.trim() || !newFullText.trim() || !!duplicateAbbrKey}
-                >
-                  <Plus className="w-4 h-4" />
-                  Добавить
-                </ModalButton>
+          {/* Редактор: на широком экране — всегда (пустой — с подсказкой). */}
+          <div className={`${abbrEditor ? 'flex' : 'max-sm:hidden flex'} flex-col max-sm:flex-1 sm:w-[360px] shrink-0 min-h-0 sm:border-l border-white/10`}>
+            {abbrEditor ? (
+              <AbbreviationEditor
+                key={`${abbrEditor.key ?? ''}|${abbrEditor.nonce}`}
+                abbrKey={abbrEditor.key}
+                full={abbrEditor.key ? abbreviations[abbrEditor.key]?.full ?? '' : ''}
+                category={abbrEditor.key
+                  ? abbreviations[abbrEditor.key]?.category ?? ''
+                  : (selectedCategory !== 'Все' ? selectedCategory : categories[0] || 'Общие')}
+                usage={abbrEditor.key ? abbreviations[abbrEditor.key]?.usage ?? 0 : 0}
+                categories={categories}
+                findDuplicate={findAbbreviationKey}
+                onSave={d => saveAbbreviation(abbrEditor.key, d)}
+                onDelete={abbrEditor.key ? () => confirmDeleteAbbreviation(abbrEditor.key!) : undefined}
+                onClose={closeAbbrEditor}
+                onDirtyChange={setAbbrEditorDirty}
+              />
+            ) : (
+              <div className="h-full grid place-items-center p-6 text-center text-sm text-zinc-500">
+                Выберите сокращение, чтобы изменить его, или нажмите «Новое».
               </div>
-              {duplicateAbbrKey ? (
-                // Предупреждение о дубле — вместо подсказки о синтаксисе, на
-                // её месте, чтобы окно не меняло высоту.
-                <p role="alert" className="mt-2 text-xs text-red-400">
-                  Сокращение «{duplicateAbbrKey}» уже есть в группе «{abbreviations[duplicateAbbrKey].category}»: «{abbreviations[duplicateAbbrKey].full}».{' '}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedCategory('Все');
-                      setSearchTerm(duplicateAbbrKey);
-                    }}
-                    className="underline underline-offset-2 hover:text-red-300 cursor-pointer"
-                  >
-                    Показать
-                  </button>
-                </p>
-              ) : (
-                <p className="mt-2 text-xs text-zinc-500">
-                  Несколько вариантов — в фигурных скобках через «|»: <span className="text-zinc-400">{'{печень|селезёнка}'}</span> — при вводе появится выбор.
-                  {selectedCategory !== 'Все' && <> Добавится в группу «{selectedCategory}».</>}
-                </p>
-              )}
-            </div>
+            )}
+          </div>
           </div>
         </div>
       </AnimatedModal>

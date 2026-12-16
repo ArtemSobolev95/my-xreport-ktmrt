@@ -248,33 +248,80 @@ const MAX_REJECTED_PER_FIELD = 20;
 // само продолжение. Числа — N, как в остальных примерах для модели.
 export function suggestedPhrase(textBefore: string, ghost: string): string {
   const parts = textBefore.split(SEPARATOR);
-  // Точка, которой подсказка закрывает вставленное предложение (см.
-  // suggestionScope), — не часть фразы.
-  return normalizeRecentText((parts[parts.length - 1] || '') + ghost.replace(/[.\s]+$/, ''));
+  // Точка/запятая, которой подсказка закрывает вставленную фразу (см.
+  // midTextFits), — не часть фразы.
+  return normalizeRecentText((parts[parts.length - 1] || '') + ghost.replace(/[.,\s]+$/, ''));
 }
 
-// Что можно подсказать, если курсор не в конце текста (textAfter — текст
-// справа от курсора):
-//   'end'      — дальше пусто или фраза кончается (знак препинания, перенос
-//                строки): подсказка любая, как в конце текста;
-//   'sentence' — курсор в начале/середине нового предложения, вставляемого
-//                перед существующим («Первое. |Второе.»): подсказка фразы
-//                закрывается точкой, иначе предложения слипнутся;
-//   'word'     — дальше слова той же фразы: только дописать слово (продолжение
-//                фразы продублировало бы текст справа);
-//   null       — курсор внутри слова: подсказок нет.
-export type SuggestionScope = 'end' | 'sentence' | 'word';
-export function suggestionScope(textBefore: string, textAfter: string): SuggestionScope | null {
-  if (/^[ \t]*(?:$|[;!?…\n]|[.,](?!\d))/.test(textAfter)) return 'end';
+// Подсказка, когда курсор не в конце текста (textAfter — текст справа).
+// Возвращает «подгонки» подсказки к тексту справа — по порядку
+// предпочтения; null — курсор внутри слова, подсказок нет. Подгонка
+// получает подсказку (как для конца текста) и возвращает её в нужном виде
+// или null, если она сюда не подходит; движок (suggestFromMemory)
+// перебирает с ней кандидатов, пока какой-нибудь не подойдёт.
+//   - Дальше пусто или фраза кончается (знак препинания, перенос строки):
+//     подсказка как есть.
+//   - Дальше — следующее предложение («Первое. Стр|Второе.»): фраза
+//     закрывается точкой, иначе предложения слипнутся.
+//   - Дальше — слова той же фразы («Структура | однородная»): фраза из
+//     памяти, которая кончается ровно этими словами, — без них
+//     («паренхимы»); если справа целая известная фраза («…, стр| контуры
+//     ровные»), годится и новая фраза перед ней, закрытая запятой; иначе —
+//     только дописать текущее слово по выученной фразе.
+//   - Дописать слово по словарю — всегда (вплотную к слову справа — с
+//     пробелом).
+export type GhostFit = (ghost: string, source: MemorySuggestion['source']) => string | null;
+const KEEP_AS_IS: GhostFit = g => g;
+
+export function midTextFits(
+  textBefore: string,
+  textAfter: string,
+  lexicon: Map<string, unknown>,
+  mem: FieldMemory | undefined,
+): GhostFit[] | null {
+  if (/^[ \t]*(?:$|[;!?…\n]|[.,](?!\d))/.test(textAfter)) return [KEEP_AS_IS];
+  // Вплотную к букве справа: внутри слова («жел|чный») или новое слово,
+  // набранное перед существующим («стр|контуры»)? Слово ли вместе — по
+  // словарю врача.
+  // Слева пробел («Структура |однородная») — граница слов, не внутри.
+  const glued = /^[\p{L}\p{N}-]/u.test(textAfter);
+  if (glued) {
+    const left = (textBefore.match(/[\p{L}\p{N}-]+$/u) || [''])[0];
+    const right = (textAfter.match(/^[\p{L}\p{N}-]+/u) || [''])[0];
+    if (left && (/\d/.test(left + right) || lexicon.has((left + right).toLowerCase()))) return null;
+  }
+  // Между подсказкой и словом справа — пробел.
+  const gap = glued ? ' ' : '';
+  const memoryOnly = (f: (g: string) => string | null): GhostFit =>
+    (g, source) => (source === 'memory' ? f(g.replace(/\s+$/, '')) : g + gap);
+
   const seps = textBefore.match(SEPARATOR);
   const lastSep = seps ? seps[seps.length - 1] : '';
   const sentenceStart = !lastSep || /[.!?…\n]/.test(lastSep);
-  // Справа — начало следующего предложения («Желчный…»), в том числе
-  // вплотную: курсор поставили перед ним и печатают новое предложение.
-  // Заглавная + строчная — слово, а не аббревиатура («КТ»).
-  if (sentenceStart && /^[ \t]*\p{Lu}\p{Ll}/u.test(textAfter)) return 'sentence';
-  if (/^[\p{L}\p{N}-]/u.test(textAfter)) return null;
-  return 'word';
+  // Заглавная + строчная — начало предложения, а не аббревиатура («КТ»).
+  if (sentenceStart && /^[ \t]*\p{Lu}\p{Ll}/u.test(textAfter)) {
+    return [memoryOnly(g => g + '.' + gap)];
+  }
+
+  const afterRaw = textAfter.split(SEPARATOR)[0];
+  const after = afterRaw.replace(/\s+/g, ' ').trim().toLowerCase();
+  const fits: GhostFit[] = [memoryOnly(g => {
+    const flat = g.replace(/\s+/g, ' ');
+    const low = flat.toLowerCase();
+    if (!after || !low.endsWith(' ' + after)) return null;
+    const head = flat.slice(0, flat.length - after.length).replace(/\s+$/, '');
+    return head.trim() ? head + gap : null;
+  })];
+  if (/^\s*\p{Ll}/u.test(afterRaw) && mem?.[phraseKey(afterRaw)]) {
+    fits.push(memoryOnly(g => g + ',' + gap));
+  }
+  // Иначе — хотя бы дописать текущее слово так, как в выученной фразе
+  // («печень не увелич» → «а»), а не просто по словарю.
+  fits.push(memoryOnly(g => {
+    const word = /^\s/.test(g) ? '' : (g.match(/^[\p{L}\p{N}-]+/u) || [''])[0];
+    return word ? word + gap : null;
+  }));
+  return fits;
 }
 
 export function rememberRejected(list: string[] | undefined, phrase: string): string[] {
@@ -494,6 +541,9 @@ export function suggestFromMemory(
   textBefore: string,
   avoid: string[] = [],
   agreement: AgreementStats | null = null,
+  // Подгонки к тексту справа от курсора (midTextFits); в конце текста —
+  // подсказка как есть.
+  fits: GhostFit[] = [KEEP_AS_IS],
   now = Date.now(),
 ): MemorySuggestion | null {
   const parts = textBefore.split(SEPARATOR);
@@ -510,7 +560,10 @@ export function suggestFromMemory(
   const untilSlot = (s: string) => { const i = s.search(/#|(?<!\p{L})\d/u); return i === -1 ? s : s.slice(0, i); };
 
   const earlier = earlierSize(textBefore);
-  if (earlier) return { text: earlier, source: 'earlier' };
+  if (earlier) {
+    const text = fits[0](earlier, 'earlier');
+    return text ? { text, source: 'earlier' } : null;
+  }
 
   // Недонабранное слово и его форма по согласованию: продолжение фразы,
   // в котором это слово в другой форме («структура неоднородн» +
@@ -552,9 +605,13 @@ export function suggestFromMemory(
         candidates.push({ cont, score });
       }
       candidates.sort((a, b) => b.score - a.score);
-      for (const c of candidates) {
-        const ghost = toGhostFromMemory(textBefore, c.cont);
-        if (ghost && !isAvoided(ghost)) return { text: ghost, source: 'memory' };
+      for (const fit of fits) {
+        for (const c of candidates) {
+          const ghost = toGhostFromMemory(textBefore, c.cont);
+          if (!ghost || isAvoided(ghost)) continue;
+          const fitted = fit(ghost, 'memory');
+          if (fitted) return { text: fitted, source: 'memory' };
+        }
       }
       if (candidates.length) break;
     }
@@ -575,7 +632,12 @@ export function suggestFromMemory(
       const afterPeriod = /[.!?…\n]\s*$/.test(textBefore);
       const text = untilSlot(afterPeriod ? best.e.t.charAt(0).toUpperCase() + best.e.t.slice(1) : best.e.t);
       const ghost = toGhostFromMemory(textBefore, text);
-      if (ghost && !isAvoided(ghost)) return { text: ghost, source: 'memory' };
+      if (ghost && !isAvoided(ghost)) {
+        for (const fit of fits) {
+          const fitted = fit(ghost, 'memory');
+          if (fitted) return { text: fitted, source: 'memory' };
+        }
+      }
     }
   }
 
@@ -587,7 +649,7 @@ export function suggestFromMemory(
       // Набранное уже и есть нужная форма — дописывать нечего.
       if (agreed.toLowerCase() === p) return null;
       const completion = agreed.slice(p.length);
-      if (!isAvoided(completion)) return { text: completion, source: 'words' };
+      if (!isAvoided(completion)) return { text: fits[0](completion, 'words') || completion, source: 'words' };
     }
     const matches = [...lexicon.entries()].filter(([k]) => k.length >= p.length + 2 && k.startsWith(p));
     // Набранное уже само слово из словаря — дописываем, только если более
@@ -606,7 +668,7 @@ export function suggestFromMemory(
         for (const [k] of matches) { let i = 0; while (i < common.length && common[i] === k[i]) i++; common = common.slice(0, i); }
         completion = common.length >= p.length + 2 ? matches[0][1].t.slice(p.length, common.length) : '';
       }
-      if (completion && !isAvoided(completion)) return { text: completion, source: 'words' };
+      if (completion && !isAvoided(completion)) return { text: fits[0](completion, 'words') || completion, source: 'words' };
     }
   }
   return null;

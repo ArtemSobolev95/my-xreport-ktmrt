@@ -17,7 +17,7 @@ import { comparisonLine, formulaCommentKey, generateReport } from '../lib/genera
 import { useAbbreviations } from '../hooks/useAbbreviations';
 import { usePhraseMemory } from '../hooks/usePhraseMemory';
 import { unfinishedWords } from '../lib/agreement';
-import { buildAgreementStats, buildLexicon, firstWord, isEdited, normalizeRule, rankedPhrases, removeRule, RULES_EVERY, selectExamples, suggestFromMemory, suggestedPhrase, suggestionScope, SLOT } from '../lib/phraseMemory';
+import { buildAgreementStats, buildLexicon, firstWord, isEdited, normalizeRule, rankedPhrases, removeRule, RULES_EVERY, selectExamples, suggestFromMemory, suggestedPhrase, midTextFits, SLOT } from '../lib/phraseMemory';
 import { changePairs } from '../lib/textDiff';
 import { useDialog } from '../components/DialogProvider';
 import SelectPill from '../components/SelectPill';
@@ -1304,18 +1304,16 @@ const handleClearDraft = async () => {
     if (caret.pos > value.length) return null;
     // Курсор в середине текста — подсказка только во время набора: иначе
     // при ходьбе по тексту стрелками → принимала бы подсказку вместо того,
-    // чтобы сдвинуть курсор. Что подсказывать — см. suggestionScope.
+    // чтобы сдвинуть курсор. Что подсказывать — см. midTextFits.
     const textAfter = value.slice(caret.pos);
-    const atEnd = textAfter.trim() === '';
-    const scope = atEnd ? 'end' as const : suggestionScope(value.slice(0, caret.pos), textAfter);
-    if (!scope || (!atEnd && !caret.typed)) return null;
+    if (textAfter.trim() !== '' && !caret.typed) return null;
     // В пустом поле с placeholder'ом тот и так подставится в протокол —
     // подсказка поверх него только мешала бы.
     if (!value.trim() && field.placeholder) return null;
 
     const textBefore = value.slice(0, caret.pos);
     if (dismissedGhosts[field.id]?.has(textBefore)) return null;
-    return { field, fieldId: field.id, pos: caret.pos, textBefore, textAfter, scope };
+    return { field, fieldId: field.id, pos: caret.pos, textBefore, textAfter };
   }, [caret, activeFieldId, variantSelector, pathNav, openQuickButtonGroupIdx, anyModalOpen, template, fieldsData, dismissedGhosts,
       stateAfterText, showStateAfterModal, showComparisonModal, showSecondOpinionModal, showAbbrModal, showNotesModal, showSaveModal, phraseMemoryFieldId]);
 
@@ -2095,15 +2093,13 @@ initializeCollapsedState(record.fields);
   );
   useEffect(() => {
     if (!ghostContext || !lexicon || ghost) return;
-    const { fieldId, textBefore, textAfter, scope } = ghostContext;
-    const s = suggestFromMemory(phraseMemory.memory[fieldId], lexicon, textBefore, phraseMemory.rejected[fieldId], agreement);
-    // Перед словами той же фразы — только дописать слово; в предложении,
-    // вставленном перед другим, — продолжение фразы закрывается точкой.
-    if (!s || (scope === 'word' && s.source !== 'words')) { setAiGhost(null); return; }
-    const ghostText = scope === 'sentence' && s.source !== 'words'
-      ? s.text + (/^\s/.test(textAfter) ? '.' : '. ')
-      : s.text;
-    setAiGhost({ fieldId, textBefore, ghost: ghostText, model: s.source });
+    const { fieldId, textBefore, textAfter } = ghostContext;
+    const mem = phraseMemory.memory[fieldId];
+    // Курсор не в конце — подсказка подгоняется к тексту справа (midTextFits).
+    const fits = textAfter.trim() ? midTextFits(textBefore, textAfter, lexicon, mem) : undefined;
+    const s = fits === null ? null : suggestFromMemory(mem, lexicon, textBefore, phraseMemory.rejected[fieldId], agreement, fits);
+    if (!s) { setAiGhost(null); return; }
+    setAiGhost({ fieldId, textBefore, ghost: s.text, model: s.source });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ghostContext, ghost === null, lexicon, agreement]);
 
@@ -3814,16 +3810,16 @@ for (const f of visibleFields) {
         {/* На мобильном вместо дока — нижняя панель (MobileBottomBar ниже). */}
         <aside className="hidden lg:block w-12 shrink-0">
           <div className={DOCK_PANEL_CLASS}>
-            <button onClick={copyToClipboard} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-amber-400 hover:text-amber-300 hover:bg-amber-400/10`} data-anim="copy" data-tip="Скопировать (Ctrl+Shift+C)"><Copy className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
-            <button onClick={() => runReview(true)} onMouseDown={(e) => e.preventDefault()} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="check" data-tip="Проверить протокол (Alt+K)"><SpellCheck className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
-            <button onClick={downloadTxt} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="download" data-tip="Сохранить"><Download className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={copyToClipboard} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-amber-400 hover:text-amber-300 hover:bg-amber-400/10`} data-anim="shift" data-tip="Скопировать (Ctrl+Shift+C)"><Copy className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={() => runReview(true)} onMouseDown={(e) => e.preventDefault()} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="tilt" data-tip="Проверить протокол (Alt+K)"><SpellCheck className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={downloadTxt} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="drop" data-tip="Сохранить"><Download className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
             <div className={DOCK_SEPARATOR_CLASS} aria-hidden="true" />
-            <button onClick={resetToDefault} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-red-400 hover:bg-white/10`} data-anim="reset" data-tip="Сбросить протокол (Ctrl+Shift+R)"><RotateCcw className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
-            <button onClick={() => setShowAbbrModal(true)} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="settings" data-tip="Автокоррекции"><Settings className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
-            <button onClick={openPhraseMemory} onMouseDown={(e) => e.preventDefault()} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="sparkles" data-tip="Выученные фразы поля"><Sparkles className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={resetToDefault} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-red-400 hover:bg-white/10`} data-anim="spin-back" data-tip="Сбросить протокол (Ctrl+Shift+R)"><RotateCcw className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={() => setShowAbbrModal(true)} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="turn" data-tip="Автокоррекции"><Settings className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={openPhraseMemory} onMouseDown={(e) => e.preventDefault()} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="pop" data-tip="Выученные фразы поля"><Sparkles className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
             <div className={DOCK_SEPARATOR_CLASS} aria-hidden="true" />
-            <button onClick={goToTemplateEditor} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="edit" data-tip="Редактировать шаблон (Ctrl+Shift+E)"><Pencil className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
-            <button onClick={goToTemplateList} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="home" data-tip="К списку шаблонов (Ctrl+Shift+H)"><Home className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={goToTemplateEditor} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="scribble" data-tip="Редактировать шаблон (Ctrl+Shift+E)"><Pencil className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={goToTemplateList} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="hop" data-tip="К списку шаблонов (Ctrl+Shift+H)"><Home className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
           </div>
         </aside>
 

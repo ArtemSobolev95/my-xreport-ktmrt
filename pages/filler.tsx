@@ -432,6 +432,11 @@ const handleComparisonDateChange = (e: React.ChangeEvent<HTMLInputElement>, inde
   const [showStateAfterModal, setShowStateAfterModal] = useState(false);
   const [showAbbrModal, setShowAbbrModal] = useState(false);
   const [showSaveModal, setShowSaveModal] = useState(false);
+  // Обязательные поля (галочка в конструкторе): попап со списком
+  // незаполненных при попытке скопировать/сохранить протокол; после первой
+  // попытки незаполненные подсвечены, пока их не заполнят.
+  const [showRequiredModal, setShowRequiredModal] = useState(false);
+  const [requiredAttempted, setRequiredAttempted] = useState(false);
   const [fullName, setFullName] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [history, setHistory] = useState<Array<{ 
@@ -1236,6 +1241,7 @@ useEffect(() => {
   setFieldsData(init);
   resetTextareaHeights(init);
   startNewReportPhrases();
+  setRequiredAttempted(false);
 
   // Сброс дополнительных состояний
   setIsComparisonActive(false);
@@ -1281,6 +1287,7 @@ const handleClearDraft = async () => {
   setFieldsData(init);
   resetTextareaHeights(init);
   startNewReportPhrases();
+  setRequiredAttempted(false);
   setIsComparisonActive(false);
   setComparisonDates([]);
   setIsMultipleComparison(false);
@@ -2364,6 +2371,35 @@ const findings: Finding[] = useMemo(() => {
   return result;
 }, [template, originalTemplate, fieldsData, deletedFieldIds]);
 
+// Незаполненные обязательные поля (текст, список, «Заключение»): пустые или
+// с исходным значением шаблона — то есть не тронутые. Норма-placeholder
+// текстового поля заполнением не считается: обязательное поле врач должен
+// заполнить сам.
+const missingRequired = useMemo(() => {
+  if (!template) return [] as { id: string; label: string }[];
+  const original = new Map((originalTemplate?.fields || []).map(f => [f.id, f]));
+  const result: { id: string; label: string }[] = [];
+  for (const f of template.fields) {
+    if (!f.required || deletedFieldIds.includes(f.id)) continue;
+    if (f.type !== 'text' && f.type !== 'select' && f.type !== 'conclusion') continue;
+    const v = fieldsData[f.id];
+    const initial = original.get(f.id)?.defaultValue ?? '';
+    if (typeof v !== 'string' || !v.trim() || v === initial) {
+      result.push({ id: f.id, label: f.label || (f.type === 'conclusion' ? 'Заключение' : 'Без названия') });
+    }
+  }
+  return result;
+}, [template, originalTemplate, fieldsData, deletedFieldIds]);
+const missingRequiredIds = useMemo(() => new Set(missingRequired.map(m => m.id)), [missingRequired]);
+
+// true — можно выдавать протокол; иначе показывает попап.
+const checkRequired = (): boolean => {
+  if (!missingRequired.length) return true;
+  setRequiredAttempted(true);
+  setShowRequiredModal(true);
+  return false;
+};
+
 // Попап «Находки» открыт под «Заключением» (десктоп): если он не помещается
 // на экране, страница докручивается вниз — но не дальше, чем нужно, чтобы
 // само поле оставалось видно у верха. Пересчёт — после анимации раскрытия
@@ -3087,6 +3123,7 @@ const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>, fieldId: str
 };
 
   const copyToClipboard = () => {
+    if (!checkRequired()) return;
     learnPhrasesFromReport();
     countReport();
     copyText(finalPlainText).then(
@@ -3095,7 +3132,12 @@ const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>, fieldId: str
     );
   };
 
-  const downloadTxt = () => setShowSaveModal(true);
+  // Для горячей клавиши (слушатель с узкими зависимостями) — всегда свежая
+  // версия: проверка обязательных полей и текст протокола — текущие.
+  const copyToClipboardRef = useRef(copyToClipboard);
+  useEffect(() => { copyToClipboardRef.current = copyToClipboard; });
+
+  const downloadTxt = () => { if (checkRequired()) setShowSaveModal(true); };
 
   const handleSaveWithInfo = () => {
     const nameParts = [
@@ -3277,7 +3319,7 @@ const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>, fieldId: str
       // Ctrl+Shift+C — скопировать протокол
       if (isCtrl && e.shiftKey && e.code === 'KeyC') {
         e.preventDefault();
-        copyToClipboard();
+        copyToClipboardRef.current();
         return;
       }
 
@@ -4086,9 +4128,18 @@ for (const f of visibleFields) {
   }`}>
     {/* Название поля — редактируемое, на сером фоне */}
     <div
-      className="max-sm:flex-1 max-sm:min-w-0 sm:shrink-0 sm:w-[var(--label-w)] flex items-start gap-1 pt-px"
+      className="relative max-sm:flex-1 max-sm:min-w-0 sm:shrink-0 sm:w-[var(--label-w)] flex items-start gap-1 pt-px"
       style={{ '--label-w': `min(${(sectionLabelPx.get(parentHeaderId ?? null) || 0) + LABEL_COLON_PX}px, 40%)` } as CSSProperties}
     >
+      {/* Обязательное поле — звёздочка у названия (вне потока: ширина
+          колонки названий не меняется). */}
+      {f.required && (f.type === 'text' || f.type === 'select' || f.type === 'conclusion') && (
+        <span
+          aria-hidden="true"
+          title="Обязательное поле"
+          className={`absolute -left-2 top-0 text-sm font-semibold select-none ${requiredAttempted && missingRequiredIds.has(f.id) ? 'text-red-400' : 'text-amber-400'}`}
+        >*</span>
+      )}
       <input
         type="text"
         tabIndex={-1}
@@ -4100,9 +4151,11 @@ for (const f of visibleFields) {
         placeholder="Название поля"
         title={f.label || ''}
         style={{ width: measureLabelPx(f.label || 'Название поля', labelsUppercase) + LABEL_CHIP_PADDING_PX }}
-        className={`min-w-0 max-w-full bg-white/10 rounded-md px-2 py-0.5 text-sm font-medium text-white placeholder:text-zinc-500 focus:outline-none focus:bg-white/15 transition-colors ${
+        className={`min-w-0 max-w-full rounded-md px-2 py-0.5 text-sm font-medium placeholder:text-zinc-500 focus:outline-none transition-colors ${
           labelsUppercase ? 'uppercase tracking-wide' : ''
-        }`}
+        } ${requiredAttempted && missingRequiredIds.has(f.id)
+          ? 'bg-red-500/20 text-red-200 ring-1 ring-inset ring-red-400/50 focus:bg-red-500/25'
+          : 'bg-white/10 text-white focus:bg-white/15'}`}
       />
       <span className="max-sm:hidden py-0.5 text-sm text-zinc-500 select-none">:</span>
     </div>
@@ -5729,6 +5782,47 @@ for (const f of visibleFields) {
             </div>
           </div>
         </div>
+      </AnimatedModal>
+
+      <AnimatedModal
+        open={showRequiredModal}
+        onClose={() => setShowRequiredModal(false)}
+        size="sm"
+      >
+        <ModalHeader
+          title="Заполните обязательные поля"
+          subtitle="Без них протокол не копируется и не сохраняется"
+          onClose={() => setShowRequiredModal(false)}
+        />
+        <ModalBody>
+          <ul className="space-y-1">
+            {missingRequired.map(m => (
+              <li key={m.id}>
+                <button
+                  type="button"
+                  onClick={() => { setShowRequiredModal(false); goToField(m.id); }}
+                  className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-zinc-200 hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <span className="text-red-400 font-semibold">*</span>
+                  <span className="flex-1 min-w-0 truncate">{m.label}</span>
+                  <ChevronRight className="w-4 h-4 shrink-0 text-zinc-500" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </ModalBody>
+        <ModalFooter>
+          <ModalButton onClick={() => setShowRequiredModal(false)}>Закрыть</ModalButton>
+          {/* В фокусе сразу: Enter — к первому незаполненному полю. */}
+          <ModalButton
+            variant="primary"
+            autoFocus
+            disabled={!missingRequired.length}
+            onClick={() => { setShowRequiredModal(false); if (missingRequired[0]) goToField(missingRequired[0].id); }}
+          >
+            Перейти к полю
+          </ModalButton>
+        </ModalFooter>
       </AnimatedModal>
 
       <AnimatedModal

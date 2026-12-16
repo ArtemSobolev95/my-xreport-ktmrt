@@ -7,7 +7,7 @@ import {
   Trash2, ChevronRight, ChevronDown, ClipboardCheck,
   Heading, Type, List, Calculator,
   Plus, Minus, ImagePlus, Link, Copy, Circle, CircleDot, ArrowLeft, ArrowRight, Save,
-  LayoutList, MousePointerClick, Globe, Check, PanelBottomOpen, X,
+  LayoutList, MousePointerClick, Globe, Check, PanelBottomOpen, X, Asterisk,
 } from 'lucide-react';
 import {
   DndContext,
@@ -741,6 +741,8 @@ function SortableField({
     onUpdate(field.id, { variables: newVars });
   };
 
+  const isRequirable = field.type === 'text' || field.type === 'select' || field.type === 'conclusion';
+
   // Кнопки в конце строки: видны при наведении, фокусе внутри строки или у
   // выбранной — постоянно видимые у каждой строки были бы визуальным шумом.
   const actions = (
@@ -754,6 +756,24 @@ function SortableField({
       >
         <DragDot />
       </div>
+      {/* Обязательное поле: без него протокол на странице заполнения не
+          копируется и не сохраняется (pages/filler.tsx, missingRequired). */}
+      {isRequirable && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onUpdate(field.id, { required: !field.required });
+          }}
+          aria-pressed={!!field.required}
+          aria-label="Обязательное поле"
+          title={field.required ? 'Обязательное поле — нажмите, чтобы снять' : 'Сделать поле обязательным'}
+          className={`w-6 h-6 flex items-center justify-center rounded-md hover:bg-white/10 transition-colors cursor-pointer ${
+            field.required ? 'text-amber-400' : 'text-zinc-500 hover:text-white'
+          }`}
+        >
+          <Asterisk className="w-3.5 h-3.5" strokeWidth={2.25} />
+        </button>
+      )}
       {field.type === 'text' && (
         <button
           onClick={(e) => {
@@ -842,7 +862,11 @@ function SortableField({
             заполнения; с sm — колонка названий шириной --label-w. */}
         <div className="flex flex-wrap sm:flex-nowrap items-start gap-x-2 gap-y-0.5" style={{ '--label-w': labelWidth } as CSSProperties}>
           {/* Название поля — редактируемая плашка; колонка общая в разделе */}
-          <div className="max-sm:flex-1 max-sm:min-w-0 sm:shrink-0 sm:w-[var(--label-w)] flex items-start gap-1 pt-px">
+          <div className="relative max-sm:flex-1 max-sm:min-w-0 sm:shrink-0 sm:w-[var(--label-w)] flex items-start gap-1 pt-px">
+            {/* Звёздочка обязательного поля — как на странице заполнения. */}
+            {isRequirable && field.required && (
+              <span aria-hidden="true" title="Обязательное поле" className="absolute -left-2 top-0 text-sm font-semibold text-amber-400 select-none">*</span>
+            )}
             <input
               type="text"
               value={field.label || ''}

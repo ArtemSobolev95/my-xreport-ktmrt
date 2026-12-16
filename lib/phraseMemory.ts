@@ -248,7 +248,33 @@ const MAX_REJECTED_PER_FIELD = 20;
 // само продолжение. Числа — N, как в остальных примерах для модели.
 export function suggestedPhrase(textBefore: string, ghost: string): string {
   const parts = textBefore.split(SEPARATOR);
-  return normalizeRecentText((parts[parts.length - 1] || '') + ghost);
+  // Точка, которой подсказка закрывает вставленное предложение (см.
+  // suggestionScope), — не часть фразы.
+  return normalizeRecentText((parts[parts.length - 1] || '') + ghost.replace(/[.\s]+$/, ''));
+}
+
+// Что можно подсказать, если курсор не в конце текста (textAfter — текст
+// справа от курсора):
+//   'end'      — дальше пусто или фраза кончается (знак препинания, перенос
+//                строки): подсказка любая, как в конце текста;
+//   'sentence' — курсор в начале/середине нового предложения, вставляемого
+//                перед существующим («Первое. |Второе.»): подсказка фразы
+//                закрывается точкой, иначе предложения слипнутся;
+//   'word'     — дальше слова той же фразы: только дописать слово (продолжение
+//                фразы продублировало бы текст справа);
+//   null       — курсор внутри слова: подсказок нет.
+export type SuggestionScope = 'end' | 'sentence' | 'word';
+export function suggestionScope(textBefore: string, textAfter: string): SuggestionScope | null {
+  if (/^[ \t]*(?:$|[;!?…\n]|[.,](?!\d))/.test(textAfter)) return 'end';
+  const seps = textBefore.match(SEPARATOR);
+  const lastSep = seps ? seps[seps.length - 1] : '';
+  const sentenceStart = !lastSep || /[.!?…\n]/.test(lastSep);
+  // Справа — начало следующего предложения («Желчный…»), в том числе
+  // вплотную: курсор поставили перед ним и печатают новое предложение.
+  // Заглавная + строчная — слово, а не аббревиатура («КТ»).
+  if (sentenceStart && /^[ \t]*\p{Lu}\p{Ll}/u.test(textAfter)) return 'sentence';
+  if (/^[\p{L}\p{N}-]/u.test(textAfter)) return null;
+  return 'word';
 }
 
 export function rememberRejected(list: string[] | undefined, phrase: string): string[] {

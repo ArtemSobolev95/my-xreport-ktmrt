@@ -17,7 +17,7 @@ import { comparisonLine, formulaCommentKey, generateReport } from '../lib/genera
 import { useAbbreviations } from '../hooks/useAbbreviations';
 import { usePhraseMemory } from '../hooks/usePhraseMemory';
 import { unfinishedWords } from '../lib/agreement';
-import { buildAgreementStats, buildLexicon, firstWord, isEdited, normalizeRule, rankedPhrases, removeRule, RULES_EVERY, selectExamples, suggestFromMemory, suggestedPhrase, SLOT } from '../lib/phraseMemory';
+import { buildAgreementStats, buildLexicon, firstWord, isEdited, normalizeRule, rankedPhrases, removeRule, RULES_EVERY, selectExamples, suggestFromMemory, suggestedPhrase, suggestionScope, SLOT } from '../lib/phraseMemory';
 import { changePairs } from '../lib/textDiff';
 import { useDialog } from '../components/DialogProvider';
 import SelectPill from '../components/SelectPill';
@@ -244,7 +244,9 @@ function FillerPage() {
   // так подсказки персонализируются. caret — позиция курсора в текстовом
   // поле (null — выделен фрагмент или фокуса нет).
   const phraseMemory = usePhraseMemory(typeof id === 'string' ? id : undefined);
-  const [caret, setCaret] = useState<{ fieldId: string; pos: number } | null>(null);
+  // typed — курсор встал сюда набором текста (а не стрелками/мышью): только
+  // тогда подсказки показываются в середине текста (см. ghostContext).
+  const [caret, setCaret] = useState<{ fieldId: string; pos: number; typed?: boolean } | null>(null);
   // Ответ модели для конкретного текста до курсора.
   const [aiGhost, setAiGhost] = useState<{ fieldId: string; textBefore: string; ghost: string; model: string } | null>(null);
   // Скрытые по Esc: id поля → тексты до курсора, где подсказку не показывать.
@@ -1299,14 +1301,21 @@ const handleClearDraft = async () => {
     if (!field || (field.type !== 'text' && field.type !== 'conclusion')) return null;
 
     const value: string = isStateAfter ? stateAfterText : (fieldsData[field.id] || '');
-    if (caret.pos > value.length || value.slice(caret.pos).trim() !== '') return null;
+    if (caret.pos > value.length) return null;
+    // Курсор в середине текста — подсказка только во время набора: иначе
+    // при ходьбе по тексту стрелками → принимала бы подсказку вместо того,
+    // чтобы сдвинуть курсор. Что подсказывать — см. suggestionScope.
+    const textAfter = value.slice(caret.pos);
+    const atEnd = textAfter.trim() === '';
+    const scope = atEnd ? 'end' as const : suggestionScope(value.slice(0, caret.pos), textAfter);
+    if (!scope || (!atEnd && !caret.typed)) return null;
     // В пустом поле с placeholder'ом тот и так подставится в протокол —
     // подсказка поверх него только мешала бы.
     if (!value.trim() && field.placeholder) return null;
 
     const textBefore = value.slice(0, caret.pos);
     if (dismissedGhosts[field.id]?.has(textBefore)) return null;
-    return { field, fieldId: field.id, pos: caret.pos, textBefore };
+    return { field, fieldId: field.id, pos: caret.pos, textBefore, textAfter, scope };
   }, [caret, activeFieldId, variantSelector, pathNav, openQuickButtonGroupIdx, anyModalOpen, template, fieldsData, dismissedGhosts,
       stateAfterText, showStateAfterModal, showComparisonModal, showSecondOpinionModal, showAbbrModal, showNotesModal, showSaveModal, phraseMemoryFieldId]);
 
@@ -1322,6 +1331,13 @@ const handleClearDraft = async () => {
     const rest = aiGhost.ghost.slice(typed.length);
     return rest.trim() ? { fieldId: ghostContext.fieldId, pos: ghostContext.pos, ghost: rest } : null;
   }, [ghostContext, aiGhost]);
+
+  // Подсказка в середине текста: текст справа от курсора должен сдвинуться
+  // за неё. Сам textarea этого не умеет, поэтому на это время его текст
+  // прозрачный (курсор виден), а видимый текст рисует слой-зеркало
+  // (data-ghost-overlay): до курсора, подсказка, после курсора.
+  const isGhostMidText = (fieldId: string, value: string) =>
+    ghost?.fieldId === fieldId && value.slice(ghost.pos).trim() !== '';
 
   // Подсказка появилась/исчезла — пересчитываем высоту поля (autoResize
   // учитывает и строки подсказки).
@@ -1377,7 +1393,7 @@ const handleClearDraft = async () => {
 
     if (isStateAfter) setStateAfterText(newText);
     else updateField(fieldId, newText);
-    setCaret({ fieldId, pos: newPos });
+    setCaret({ fieldId, pos: newPos, typed: true });
 
     requestAnimationFrame(() => {
       const el = inputRefs.current[fieldId] as HTMLTextAreaElement | undefined;
@@ -2079,10 +2095,15 @@ initializeCollapsedState(record.fields);
   );
   useEffect(() => {
     if (!ghostContext || !lexicon || ghost) return;
-    const { fieldId, textBefore } = ghostContext;
+    const { fieldId, textBefore, textAfter, scope } = ghostContext;
     const s = suggestFromMemory(phraseMemory.memory[fieldId], lexicon, textBefore, phraseMemory.rejected[fieldId], agreement);
-    if (!s) { setAiGhost(null); return; }
-    setAiGhost({ fieldId, textBefore, ghost: s.text, model: s.source });
+    // Перед словами той же фразы — только дописать слово; в предложении,
+    // вставленном перед другим, — продолжение фразы закрывается точкой.
+    if (!s || (scope === 'word' && s.source !== 'words')) { setAiGhost(null); return; }
+    const ghostText = scope === 'sentence' && s.source !== 'words'
+      ? s.text + (/^\s/.test(textAfter) ? '.' : '. ')
+      : s.text;
+    setAiGhost({ fieldId, textBefore, ghost: ghostText, model: s.source });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ghostContext, ghost === null, lexicon, agreement]);
 
@@ -3788,20 +3809,21 @@ for (const f of visibleFields) {
       </div>
 
       <div className={`${PAGE_COLUMNS_CLASS} pt-6 pb-8`}>
-        {/* Док слева: действия с протоколом. Не фокусируются по Tab. */}
+        {/* Док слева: действия с протоколом. Не фокусируются по Tab.
+            data-anim — анимация иконки при наведении (styles/globals.css). */}
         {/* На мобильном вместо дока — нижняя панель (MobileBottomBar ниже). */}
         <aside className="hidden lg:block w-12 shrink-0">
           <div className={DOCK_PANEL_CLASS}>
-            <button onClick={copyToClipboard} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-amber-400 hover:text-amber-300 hover:bg-amber-400/10`} data-tip="Скопировать (Ctrl+Shift+C)"><Copy className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
-            <button onClick={() => runReview(true)} onMouseDown={(e) => e.preventDefault()} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-tip="Проверить протокол (Alt+K)"><SpellCheck className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
-            <button onClick={downloadTxt} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-tip="Сохранить"><Download className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={copyToClipboard} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-amber-400 hover:text-amber-300 hover:bg-amber-400/10`} data-anim="copy" data-tip="Скопировать (Ctrl+Shift+C)"><Copy className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={() => runReview(true)} onMouseDown={(e) => e.preventDefault()} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="check" data-tip="Проверить протокол (Alt+K)"><SpellCheck className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={downloadTxt} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="download" data-tip="Сохранить"><Download className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
             <div className={DOCK_SEPARATOR_CLASS} aria-hidden="true" />
-            <button onClick={resetToDefault} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-red-400 hover:bg-white/10`} data-tip="Сбросить протокол (Ctrl+Shift+R)"><RotateCcw className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
-            <button onClick={() => setShowAbbrModal(true)} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-tip="Автокоррекции"><Settings className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
-            <button onClick={openPhraseMemory} onMouseDown={(e) => e.preventDefault()} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-tip="Выученные фразы поля"><Sparkles className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={resetToDefault} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-red-400 hover:bg-white/10`} data-anim="reset" data-tip="Сбросить протокол (Ctrl+Shift+R)"><RotateCcw className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={() => setShowAbbrModal(true)} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="settings" data-tip="Автокоррекции"><Settings className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={openPhraseMemory} onMouseDown={(e) => e.preventDefault()} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="sparkles" data-tip="Выученные фразы поля"><Sparkles className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
             <div className={DOCK_SEPARATOR_CLASS} aria-hidden="true" />
-            <button onClick={goToTemplateEditor} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-tip="Редактировать шаблон (Ctrl+Shift+E)"><Pencil className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
-            <button onClick={goToTemplateList} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-tip="К списку шаблонов (Ctrl+Shift+H)"><Home className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={goToTemplateEditor} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="edit" data-tip="Редактировать шаблон (Ctrl+Shift+E)"><Pencil className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={goToTemplateList} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="home" data-tip="К списку шаблонов (Ctrl+Shift+H)"><Home className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
           </div>
         </aside>
 
@@ -4065,11 +4087,14 @@ for (const f of visibleFields) {
               autoResize(e.target);
               // Курсор — вместе со значением, в том же рендере: иначе подсказка на
               // кадр считалась бы по старой позиции и мигала.
-              setCaret(e.target.selectionStart === e.target.selectionEnd ? { fieldId: f.id, pos: e.target.selectionStart } : null);
+              setCaret(e.target.selectionStart === e.target.selectionEnd ? { fieldId: f.id, pos: e.target.selectionStart, typed: true } : null);
             }}
             onSelect={e => {
               const t = e.currentTarget;
-              setCaret(t.selectionStart === t.selectionEnd ? { fieldId: f.id, pos: t.selectionStart } : null);
+              // Тот же курсор, что после набора (select приходит и вслед за
+              // вводом), — оставляем как есть, с typed.
+              const pos = t.selectionStart;
+              setCaret(prev => t.selectionStart !== t.selectionEnd ? null : prev?.fieldId === f.id && prev.pos === pos ? prev : { fieldId: f.id, pos });
             }}
             onKeyDown={e => {
               if (handleGhostKeyDown(e, f.id)) return;
@@ -4082,12 +4107,13 @@ for (const f of visibleFields) {
             onBlur={handleBlur}
             tabIndex={fieldTabIndex(f.id, isSectionCollapsed)}
             rows={1}
-            className={`w-full bg-transparent border-0 ${CONTENT_TEXT_CLASS} text-amber-400 caret-amber-400 placeholder:text-zinc-500 focus:outline-none resize-none`}
+            className={`w-full bg-transparent border-0 ${CONTENT_TEXT_CLASS} ${isGhostMidText(f.id, value) ? 'text-transparent' : 'text-amber-400'} caret-amber-400 placeholder:text-zinc-500 focus:outline-none resize-none`}
             placeholder={ghost?.fieldId === f.id ? '' : (f.placeholder || '')}
           />
           {/* Зеркало текста поля: прозрачная копия (те же отступы и шрифт —
               те же переносы строк) нужна, чтобы закрывающая «]» и серая
-              ИИ-подсказка встали ровно после последнего символа. */}
+              подсказка встали ровно после последнего символа. Подсказка в
+              середине текста — зеркало видимое (см. isGhostMidText). */}
           <div
             data-ghost-overlay
             aria-hidden="true"
@@ -4095,14 +4121,14 @@ for (const f of visibleFields) {
           >
             {ghost?.fieldId === f.id ? (
               <>
-                {value.slice(0, ghost.pos)}
+                <span className={isGhostMidText(f.id, value) ? 'text-amber-400' : ''}>{value.slice(0, ghost.pos)}</span>
                 {/* Разрешённый перенос на стыке: иначе недописанное слово вместе с
                     подсказкой («гор» + «изонтальный») переносилось в слое целиком на
                     следующую строку, а в самом поле «гор» оставалось на прежней —
                     подсказка съезжала с пустым отступом. */}
                 <wbr />
                 <span className="text-zinc-500">{ghost.ghost}</span>
-                {value.slice(ghost.pos)}
+                <span className={isGhostMidText(f.id, value) ? 'text-amber-400' : ''}>{value.slice(ghost.pos)}</span>
               </>
             ) : (value || f.placeholder || '')}
             <span className={BRACKET_CLOSE_CLASS}>]</span>
@@ -5265,11 +5291,12 @@ for (const f of visibleFields) {
               value={stateAfterText}
               onChange={e => {
                 setStateAfterText(e.target.value);
-                setCaret(e.target.selectionStart === e.target.selectionEnd ? { fieldId: STATE_AFTER_FIELD_ID, pos: e.target.selectionStart } : null);
+                setCaret(e.target.selectionStart === e.target.selectionEnd ? { fieldId: STATE_AFTER_FIELD_ID, pos: e.target.selectionStart, typed: true } : null);
               }}
               onSelect={e => {
                 const t = e.currentTarget;
-                setCaret(t.selectionStart === t.selectionEnd ? { fieldId: STATE_AFTER_FIELD_ID, pos: t.selectionStart } : null);
+                const pos = t.selectionStart;
+                setCaret(prev => t.selectionStart !== t.selectionEnd ? null : prev?.fieldId === STATE_AFTER_FIELD_ID && prev.pos === pos ? prev : { fieldId: STATE_AFTER_FIELD_ID, pos });
               }}
               onFocus={e => {
                 const t = e.currentTarget;
@@ -5294,7 +5321,7 @@ for (const f of visibleFields) {
               // Пока видна ИИ-подсказка — без placeholder'а, иначе они
               // накладываются друг на друга в пустом поле.
               placeholder={ghost?.fieldId === STATE_AFTER_FIELD_ID ? '' : 'Например: состояние после артроскопии'}
-              className={`w-full bg-white/5 border border-white/10 rounded-xl ${STATE_AFTER_TEXT_CLASS} text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/20 transition-[border-color,height] duration-200 ease-out resize-none`}
+              className={`w-full bg-white/5 border border-white/10 rounded-xl ${STATE_AFTER_TEXT_CLASS} ${isGhostMidText(STATE_AFTER_FIELD_ID, stateAfterText) ? 'text-transparent caret-white' : 'text-white'} placeholder:text-zinc-500 focus:outline-none focus:border-white/20 transition-[border-color,height] duration-200 ease-out resize-none`}
               rows={3}
             />
             {ghost?.fieldId === STATE_AFTER_FIELD_ID && (
@@ -5303,9 +5330,10 @@ for (const f of visibleFields) {
                 aria-hidden="true"
                 className={`pointer-events-none absolute inset-x-0 top-0 border border-transparent ${STATE_AFTER_TEXT_CLASS} whitespace-pre-wrap break-words text-transparent`}
               >
-                {stateAfterText.slice(0, ghost.pos)}
+                <span className={isGhostMidText(STATE_AFTER_FIELD_ID, stateAfterText) ? 'text-white' : ''}>{stateAfterText.slice(0, ghost.pos)}</span>
                 <wbr />
                 <span className="text-zinc-500">{ghost.ghost}</span>
+                <span className="text-white">{stateAfterText.slice(ghost.pos)}</span>
               </div>
             )}
           </div>

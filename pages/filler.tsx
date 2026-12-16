@@ -4939,11 +4939,19 @@ for (const f of visibleFields) {
                 ))}
               </ModalBody>
               <div className="px-6 py-3 border-t border-white/10 text-xs text-zinc-500 leading-relaxed">
-                ИИ-подсказки пишут в вашем стиле по этим фразам — они собираются из скопированных и сохранённых протоколов.{' '}
-                <span className="text-zinc-400">→</span> — принять,{' '}
-                <span className="text-zinc-400">Ctrl/⌥+→</span> — одно слово,{' '}
-                <span className="text-zinc-400">↑/↓</span> — другой вариант,{' '}
-                <span className="text-zinc-400">Esc</span> — скрыть.
+                {/* «Заключение»: фразы нужны ИИ для формулировки заключения,
+                    клавиши подсказок при наборе там не к месту. */}
+                {field?.type === 'conclusion' ? (
+                  <>Из этих фраз ИИ формулирует заключение вашими словами — они собираются из скопированных и сохранённых протоколов.</>
+                ) : (
+                  <>
+                    Подсказки при наборе строятся из этих фраз — они собираются из скопированных и сохранённых протоколов.{' '}
+                    <span className="text-zinc-400">→</span> — принять,{' '}
+                    <span className="text-zinc-400">Ctrl/⌥+→</span> — одно слово,{' '}
+                    <span className="text-zinc-400">↑/↓</span> — другой вариант,{' '}
+                    <span className="text-zinc-400">Esc</span> — скрыть.
+                  </>
+                )}
               </div>
             </>
           );
@@ -5318,7 +5326,7 @@ for (const f of visibleFields) {
           }
         />
         <ModalBody>
-          {/* То же, что текстовые поля протокола: ИИ дописывает серым после
+          {/* То же, что текстовые поля протокола: подсказка из памяти фраз серым после
               курсора по прошлым примечаниям (память фраз — STATE_AFTER_FIELD_ID). */}
           <div className="relative">
             <textarea
@@ -5378,7 +5386,7 @@ for (const f of visibleFields) {
             )}
           </div>
           <p className="mt-2 text-xs text-zinc-500 leading-relaxed">
-            ИИ дописывает по вашим прошлым примечаниям: <span className="text-zinc-400">→</span> — принять,{' '}
+            Подсказки — из ваших прошлых примечаний: <span className="text-zinc-400">→</span> — принять,{' '}
             <span className="text-zinc-400">Ctrl/⌥+→</span> — одно слово, <span className="text-zinc-400">↑/↓</span> — другой вариант,{' '}
             <span className="text-zinc-400">Esc</span> — скрыть.{' '}
             <span className="text-zinc-400">Enter</span> — применить.

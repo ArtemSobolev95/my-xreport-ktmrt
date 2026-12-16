@@ -141,6 +141,10 @@ const BRACKET_CLOSE_CLASS = 'ml-[2px] text-zinc-500';
 // Ширина числового поля по содержимому: цифры (tabular-nums) — по 1ch,
 // точка/запятая/минус заметно уже; +0.3ch на курсор.
 const numberInputWidth = (text: string): string => {
+  // Пустое поле — без подсказки внутри, скобки вплотную, как у текстовых
+  // полей: «[]» (место только под курсор; попасть по полю мышью помогает
+  // <label> вокруг него).
+  if (!text) return '2px';
   const narrow = (text.match(/[.,\-\s]/g) || []).length;
   return `${Math.max(text.length - narrow + narrow * 0.4, 1.5) + 0.3}ch`;
 };
@@ -3930,8 +3934,12 @@ for (const f of visibleFields) {
     tabIndex={collapsedHeaders.has(f.id) ? 0 : -1}
     data-header-id={f.id}
     data-collapsed={collapsedHeaders.has(f.id) ? '' : undefined}
-    className="mt-5 mb-1 py-1.5 px-2 flex items-center gap-2 cursor-pointer group select-none outline-none rounded-lg
-      focus:bg-white/10 focus:ring-2 focus:ring-amber-400/40 focus:ring-inset"
+    // Раскрытый раздел выделен так же, как заголовок в фокусе при
+    // навигации клавиатурой (фон, кольцо, акцентный текст и стрелка) — и
+    // остаётся выделенным, когда фокус уходит в поля раздела.
+    className={`mt-5 mb-1 py-1.5 px-2 flex items-center gap-2 cursor-pointer group select-none outline-none rounded-lg
+      focus:bg-white/10 focus:ring-2 focus:ring-amber-400/40 focus:ring-inset ${
+      collapsedHeaders.has(f.id) ? '' : 'bg-white/10 ring-2 ring-amber-400/40 ring-inset'}`}
     onClick={() => openOnlySection(f.id)}
     onMouseDown={(e) => {
       // оставляем фокус на заголовке, не уводим в body
@@ -3968,10 +3976,10 @@ for (const f of visibleFields) {
       }
     }}
   >
-    <span className="text-zinc-500 group-hover:text-amber-400 group-focus:text-amber-400 transition-colors">
+    <span className={`group-hover:text-amber-400 group-focus:text-amber-400 transition-colors ${collapsedHeaders.has(f.id) ? 'text-zinc-500' : 'text-amber-400'}`}>
       {collapsedHeaders.has(f.id) ? <ChevronRight size={18} /> : <ChevronDown size={18} />}
     </span>
-    <h2 className="text-base font-semibold tracking-wide text-white group-hover:text-amber-400 group-focus:text-amber-400 transition-colors select-none">
+    <h2 className={`text-base font-semibold tracking-wide group-hover:text-amber-400 group-focus:text-amber-400 transition-colors select-none ${collapsedHeaders.has(f.id) ? 'text-white' : 'text-amber-400'}`}>
       {f.label}
     </h2>
     <div className="flex-1 h-px bg-white/10 ml-2" aria-hidden="true" />
@@ -4057,7 +4065,7 @@ for (const f of visibleFields) {
             tabIndex={fieldTabIndex(f.id, isSectionCollapsed)}
             rows={1}
             className={`w-full bg-transparent border-0 ${CONTENT_TEXT_CLASS} text-amber-400 caret-amber-400 placeholder:text-zinc-500 focus:outline-none resize-none`}
-            placeholder={ghost?.fieldId === f.id ? '' : (f.placeholder || 'Введите значение')}
+            placeholder={ghost?.fieldId === f.id ? '' : (f.placeholder || '')}
           />
           {/* Зеркало текста поля: прозрачная копия (те же отступы и шрифт —
               те же переносы строк) нужна, чтобы закрывающая «]» и серая
@@ -4078,7 +4086,7 @@ for (const f of visibleFields) {
                 <span className="text-zinc-500">{ghost.ghost}</span>
                 {value.slice(ghost.pos)}
               </>
-            ) : (value || f.placeholder || 'Введите значение')}
+            ) : (value || f.placeholder || '')}
             <span className={BRACKET_CLOSE_CLASS}>]</span>
             {/* Единица (поля, бывшие «Числом») — после скобки, как раньше. */}
             {f.unit && <span className="ml-1.5 text-zinc-500">{f.unit}</span>}
@@ -4089,7 +4097,7 @@ for (const f of visibleFields) {
       )}
 
       {f.type === 'number' && (
-        <div className={`flex items-baseline ${CONTENT_TEXT_CLASS} px-0`}>
+        <label className={`flex items-baseline cursor-text ${CONTENT_TEXT_CLASS} px-0`}>
           <span aria-hidden="true" className="text-zinc-500 select-none">[</span>
           <input
             ref={el => { if (el) inputRefs.current[f.id] = el; }}
@@ -4102,13 +4110,13 @@ for (const f of visibleFields) {
             tabIndex={fieldTabIndex(f.id, isSectionCollapsed)}
             onKeyDown={e => handleFieldTabNavigation(e, f.id)}
             onBlur={handleBlur}
-            style={{ width: numberInputWidth(String(fieldsData[f.id] || f.placeholder || '0.00')) }}
+            style={{ width: numberInputWidth(String(fieldsData[f.id] || f.placeholder || '')) }}
             className="mx-[2px] bg-transparent border-0 p-0 text-center tabular-nums text-amber-400 caret-amber-400 placeholder:text-zinc-500 focus:outline-none"
-            placeholder={f.placeholder || '0.00'}
+            placeholder={f.placeholder || ''}
           />
           <span aria-hidden="true" className="text-zinc-500 select-none">]</span>
           {f.unit && <span className="ml-1.5 text-zinc-500">{f.unit}</span>}
-        </div>
+        </label>
       )}
 
       {/* Список — заметный элемент выбора, а не текст в скобках: «таблетка»
@@ -4172,7 +4180,7 @@ for (const f of visibleFields) {
       {f.type === 'formula' && (
         <div className={`flex flex-wrap items-baseline gap-x-3 gap-y-1 ${CONTENT_TEXT_CLASS} px-0`}>
           {(f.variables || []).map((v, i: number) => (
-            <span key={i} className="inline-flex items-baseline">
+            <label key={i} className="inline-flex items-baseline cursor-text">
               <span className="mr-1 text-zinc-400">{v.name} =</span>
               <span aria-hidden="true" className="text-zinc-500 select-none">[</span>
               <input
@@ -4186,12 +4194,11 @@ for (const f of visibleFields) {
                 onBlur={handleBlur}
                 tabIndex={fieldTabIndex(f.id, isSectionCollapsed)}
                 onKeyDown={e => handleFieldTabNavigation(e, f.id, { index: i, total: (f.variables || []).length + 1 })}
-                style={{ width: numberInputWidth(String(fieldsData[`${f.id}_var_${i}`] || '0.00')) }}
+                style={{ width: numberInputWidth(String(fieldsData[`${f.id}_var_${i}`] || '')) }}
                 className="mx-[2px] bg-transparent border-0 p-0 text-center tabular-nums text-amber-400 caret-amber-400 placeholder:text-zinc-500 focus:outline-none"
-                placeholder="0.00"
               />
               <span aria-hidden="true" className="text-zinc-500 select-none">]</span>
-            </span>
+            </label>
           ))}
           <span className="inline-flex items-baseline gap-1.5">
             <span className="text-zinc-500">→</span>

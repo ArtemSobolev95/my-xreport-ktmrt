@@ -253,3 +253,73 @@ html[data-palette="rose"] {
   --color-amber-300: oklch(81% 0.117 11.638);
   --color-amber-400: oklch(71.2% 0.194 13.428);
 }
+
+/* Анимированные иконки дока (страница заполнения, pages/filler.tsx):
+   при наведении иконка коротко показывает своё действие. Кнопка —
+   [data-anim="…"], анимируется её <svg>. Проигрывается один раз на каждое
+   наведение; при нажатии кнопка чуть «вдавливается». */
+[data-anim] svg {
+  transform-origin: 50% 50%;
+}
+[data-anim]:active svg {
+  scale: 0.85;
+  transition: scale 0.1s ease-out;
+}
+/* Копировать — «отпечаток» сдвигается вверх-влево и возвращается. */
+[data-anim="copy"]:hover svg { animation: dock-copy 0.5s ease-out; }
+@keyframes dock-copy {
+  40% { transform: translate(-2px, -2px); }
+  100% { transform: translate(0, 0); }
+}
+/* Проверить — покачивание, как галочка «проверено». */
+[data-anim="check"]:hover svg { animation: dock-check 0.55s ease-in-out; }
+@keyframes dock-check {
+  25% { transform: rotate(-10deg); }
+  60% { transform: rotate(8deg); }
+  100% { transform: rotate(0); }
+}
+/* Сохранить — стрелка «падает» вниз дважды. */
+[data-anim="download"]:hover svg { animation: dock-download 0.7s ease-in-out; }
+@keyframes dock-download {
+  25%, 75% { transform: translateY(3px); }
+  50%, 100% { transform: translateY(0); }
+}
+/* Сбросить — полный оборот против часовой. */
+[data-anim="reset"]:hover svg { animation: dock-reset 0.6s cubic-bezier(0.32, 0.72, 0, 1); }
+@keyframes dock-reset {
+  from { transform: rotate(0); }
+  to { transform: rotate(-360deg); }
+}
+/* Автокоррекции — шестерёнка проворачивается на 180° (при любом чётном
+   числе зубцов конец совпадает с началом — без скачка в конце). */
+[data-anim="settings"]:hover svg { animation: dock-settings 0.8s cubic-bezier(0.32, 0.72, 0, 1); }
+@keyframes dock-settings {
+  from { transform: rotate(0); }
+  to { transform: rotate(180deg); }
+}
+/* Выученные фразы — искры вспыхивают. */
+[data-anim="sparkles"]:hover svg { animation: dock-sparkles 0.6s ease-out; }
+@keyframes dock-sparkles {
+  35% { transform: scale(1.2) rotate(12deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+/* Редактировать — карандаш «пишет». */
+[data-anim="edit"]:hover svg { animation: dock-edit 0.6s ease-in-out; }
+@keyframes dock-edit {
+  20% { transform: rotate(-12deg) translate(-1px, 1px); }
+  45% { transform: rotate(6deg) translate(1px, 0); }
+  70% { transform: rotate(-6deg) translate(0, 1px); }
+  100% { transform: rotate(0) translate(0, 0); }
+}
+/* К списку шаблонов — домик подпрыгивает. */
+[data-anim="home"]:hover svg { animation: dock-home 0.5s ease-out; }
+@keyframes dock-home {
+  35% { transform: translateY(-3px); }
+  65% { transform: translateY(0) scaleY(0.92); }
+  100% { transform: translateY(0) scaleY(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-anim] svg {
+    animation: none !important;
+  }
+}

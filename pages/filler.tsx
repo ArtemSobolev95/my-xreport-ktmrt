@@ -415,7 +415,8 @@ const handleComparisonDateChange = (e: React.ChangeEvent<HTMLInputElement>, inde
   setComparisonDates(newDates);
 };
   const [showNotesModal, setShowNotesModal] = useState(false);
-  // Плавающее окно с заметкой (components/NoteViewer.tsx): индекс в viewableNotes.
+  // Плавающее окно с изображением из заметок (components/NoteViewer.tsx):
+  // индекс в viewableNotes.
   const [noteViewerIndex, setNoteViewerIndex] = useState<number | null>(null);
   const [showStateAfterModal, setShowStateAfterModal] = useState(false);
   const [showAbbrModal, setShowAbbrModal] = useState(false);
@@ -1861,8 +1862,9 @@ const handleClearDraft = async () => {
     }
     return links;
   }, [template, deletedFieldIds]);
-  // Заметки, которые открываются в плавающем окне: http(s), без mailto.
-  const viewableNotes = useMemo(() => notesLinks.filter(l => isSafeUrl(l.url) && !/^mailto:/i.test(l.url)), [notesLinks]);
+  // Изображения из заметок — открываются в плавающем окне; ссылки на сайты —
+  // как обычно, в новой вкладке.
+  const viewableNotes = useMemo(() => notesLinks.filter(l => isSafeUrl(l.url) && isImageUrl(l.url)), [notesLinks]);
   const closeNoteViewer = useCallback(() => setNoteViewerIndex(null), []);
 
   const filteredAbbreviations = Object.entries(abbreviations)
@@ -4983,8 +4985,9 @@ for (const f of visibleFields) {
               href={link.url}
               target="_blank"
               rel="noopener noreferrer"
-              // Обычный клик — в плавающем окне на этой же странице; с Ctrl/⌘,
-              // Shift или средней кнопкой — как обычная ссылка (новая вкладка).
+              // Изображение по обычному клику — в плавающем окне на этой же
+              // странице; с Ctrl/⌘, Shift или средней кнопкой, а также ссылки
+              // на сайты — как обычная ссылка (новая вкладка).
               onClick={(e) => {
                 const at = viewableNotes.findIndex(n => n.url === link.url && n.text === link.text);
                 if (at === -1 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;

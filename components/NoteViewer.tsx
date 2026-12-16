@@ -4,18 +4,16 @@ import { motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, ExternalLink, Maximize2, Minus, Plus, X } from 'lucide-react';
 import { FADE } from '../lib/motion';
 
-// Плавающее окно для заметок шаблона (страница заполнения): изображение или
-// страница по ссылке — прямо на странице, без новой вкладки и без
-// затемнения, так что можно заполнять протокол, глядя на схему.
+// Плавающее окно для изображений из заметок шаблона (страница заполнения):
+// прямо на странице, без новой вкладки и без затемнения, так что можно
+// заполнять протокол, глядя на схему. Ссылки на сайты открываются как
+// обычно — в новой вкладке (во встроенной рамке многие сайты не работают).
 //
 // - Перетаскивается за шапку, размер — уголком справа снизу; положение и
 //   размер запоминаются в этом браузере. На телефоне — во всю ширину.
-// - Изображение: зум колесом / щипком / кнопками, двойной клик — ×2 или
-//   обратно, перетаскивание увеличенного.
-// - Ссылка — во встроенной рамке (iframe). Многие сайты запрещают
-//   встраивание, а узнать это заранее нельзя, поэтому «Открыть в новой
-//   вкладке» в шапке всегда. Зум — масштабом всей рамки.
-// - Несколько заметок — переключение стрелками в шапке.
+// - Зум колесом / щипком / кнопками, двойной клик — ×2 или обратно,
+//   перетаскивание увеличенного.
+// - Несколько изображений — переключение стрелками в шапке.
 
 export interface NoteItem { text: string; url: string }
 
@@ -30,8 +28,6 @@ const MIN_W = 320;
 const MIN_H = 240;
 const MIN_SCALE = 1;
 const MAX_SCALE = 8;
-// Масштабы рамки сайта (кнопками).
-const FRAME_SCALES = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -119,7 +115,6 @@ export default function NoteViewer({
   }, [onClose]);
 
   if (!item) return null;
-  const image = isImageUrl(item.url);
   const many = items.length > 1;
 
   const style = isMobile
@@ -145,7 +140,7 @@ export default function NoteViewer({
         className={`shrink-0 flex items-center gap-1 pl-3 pr-1.5 py-1.5 border-b border-white/10 select-none ${isMobile ? '' : 'cursor-grab active:cursor-grabbing'}`}
       >
         {many && (
-          <button type="button" onClick={() => onIndexChange((index - 1 + items.length) % items.length)} aria-label="Предыдущая заметка" className={HEADER_BUTTON}>
+          <button type="button" onClick={() => onIndexChange((index - 1 + items.length) % items.length)} aria-label="Предыдущее изображение" className={HEADER_BUTTON}>
             <ChevronLeft className="w-4 h-4" />
           </button>
         )}
@@ -154,7 +149,7 @@ export default function NoteViewer({
           {many && <span className="ml-1.5 text-xs font-normal tabular-nums text-zinc-500">{index + 1}/{items.length}</span>}
         </span>
         {many && (
-          <button type="button" onClick={() => onIndexChange((index + 1) % items.length)} aria-label="Следующая заметка" className={HEADER_BUTTON}>
+          <button type="button" onClick={() => onIndexChange((index + 1) % items.length)} aria-label="Следующее изображение" className={HEADER_BUTTON}>
             <ChevronRight className="w-4 h-4" />
           </button>
         )}
@@ -167,7 +162,7 @@ export default function NoteViewer({
       </div>
 
       <div className="relative flex-1 min-h-0">
-        {image ? <ZoomImage key={item.url} src={item.url} alt={item.text} /> : <ScaledFrame key={item.url} src={item.url} title={item.text} />}
+        <ZoomImage key={item.url} src={item.url} alt={item.text} />
       </div>
 
       {/* Уголок изменения размера */}
@@ -336,33 +331,4 @@ function clampPan(v: { s: number; x: number; y: number }, box: HTMLDivElement | 
     x: Math.min(0, Math.max(w - w * v.s, v.x)),
     y: Math.min(0, Math.max(h - h * v.s, v.y)),
   };
-}
-
-// Страница по ссылке во встроенной рамке; зум — масштабом рамки (свой зум
-// чужого сайта страница менять не может).
-function ScaledFrame({ src, title }: { src: string; title: string }) {
-  const [i, setI] = useState(FRAME_SCALES.indexOf(1));
-  const s = FRAME_SCALES[i];
-  return (
-    <div className="absolute inset-0 overflow-hidden bg-white">
-      <iframe
-        src={src}
-        title={title}
-        // Без доступа к странице приложения: скрипты сайта работают, но в
-        // своём источнике, без всплывающих окон и перехода всей вкладки.
-        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
-        referrerPolicy="no-referrer"
-        style={{ width: `${100 / s}%`, height: `${100 / s}%`, transform: `scale(${s})`, transformOrigin: '0 0' }}
-        className="border-0"
-      />
-      <ZoomBar
-        label={`${Math.round(s * 100)}%`}
-        onOut={() => setI(x => Math.max(0, x - 1))}
-        onIn={() => setI(x => Math.min(FRAME_SCALES.length - 1, x + 1))}
-        onFit={() => setI(FRAME_SCALES.indexOf(1))}
-        canOut={i > 0}
-        canIn={i < FRAME_SCALES.length - 1}
-      />
-    </div>
-  );
 }

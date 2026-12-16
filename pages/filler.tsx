@@ -11,7 +11,8 @@ import UserHeader from '../components/UserHeader';
 import { migrateQuickButtons } from '../lib/migrateQuickButtons';
 import { convertLegacyValue, isLegacyFieldType, migrateLegacyField } from '../lib/migrateFieldTypes';
 import { DOCK_BUTTON_CLASS, DOCK_COLUMN_CLASS, DOCK_PANEL_CLASS, DOCK_SEPARATOR_CLASS, PAGE_COLUMNS_CLASS } from '../lib/pageLayout';
-import { LABELS_UPPERCASE_KEY, LABEL_CHIP_PADDING_PX, measureLabelPx, measureTextPx } from '../lib/fieldLabels';
+import { LABELS_UPPERCASE_KEY, measureTextPx } from '../lib/fieldLabels';
+import LabelChip from '../components/LabelChip';
 import { evaluateFormula } from '../lib/evaluateFormula';
 import { comparisonLine, formulaCommentKey, generateReport } from '../lib/generateReport';
 import { useAbbreviations } from '../hooks/useAbbreviations';
@@ -4105,7 +4106,7 @@ for (const f of visibleFields) {
   }`}>
     {/* Название поля — редактируемое, на сером фоне */}
     <div
-      className="relative max-sm:flex-1 max-sm:min-w-0 sm:shrink-0 sm:max-w-[40%] flex items-start gap-1 pt-px"
+      className="relative max-sm:flex-1 max-sm:min-w-0 sm:shrink-0 sm:max-w-[min(40%,16rem)] flex items-start gap-1 pt-px"
     >
       {/* Обязательное поле — звёздочка у названия (вне потока: ширина
           колонки названий не меняется). */}
@@ -4116,22 +4117,17 @@ for (const f of visibleFields) {
           className={`absolute -left-2 top-0 text-sm font-semibold select-none ${requiredAttempted && missingRequiredIds.has(f.id) ? 'text-red-400' : 'text-amber-400'}`}
         >*</span>
       )}
-      <input
-        type="text"
-        tabIndex={-1}
-        data-custom-focus
+      <LabelChip
         value={f.label || ''}
-        onChange={(e) => updateFieldLabel(f.id, e.target.value)}
+        onChange={label => updateFieldLabel(f.id, label)}
         onFocus={() => handleFocus(f.id, null)}
         onBlur={handleBlur}
-        placeholder="Название поля"
-        title={f.label || ''}
-        style={{ width: measureLabelPx(f.label || 'Название поля', labelsUppercase) + LABEL_CHIP_PADDING_PX }}
-        className={`min-w-0 max-w-full rounded-md px-2 py-0.5 text-sm font-medium placeholder:text-zinc-500 focus:outline-none transition-colors ${
-          labelsUppercase ? 'uppercase tracking-wide' : ''
-        } ${requiredAttempted && missingRequiredIds.has(f.id)
-          ? 'bg-red-500/20 text-red-200 ring-1 ring-inset ring-red-400/50 focus:bg-red-500/25'
-          : 'bg-white/10 text-white focus:bg-white/15'}`}
+        tabIndex={-1}
+        customFocus
+        uppercase={labelsUppercase}
+        toneClass={requiredAttempted && missingRequiredIds.has(f.id)
+          ? 'bg-red-500/20 text-red-200 ring-1 ring-inset ring-red-400/50 focus-within:bg-red-500/25'
+          : undefined}
       />
       <span className="max-sm:hidden py-0.5 text-sm text-zinc-500 select-none">:</span>
     </div>

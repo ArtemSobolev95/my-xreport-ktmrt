@@ -38,7 +38,8 @@ import UserHeader from '../../components/UserHeader';
 import dynamic from 'next/dynamic';
 import { migrateQuickButtons } from '../../lib/migrateQuickButtons';
 import { migrateLegacyField } from '../../lib/migrateFieldTypes';
-import { LABELS_UPPERCASE_KEY, LABEL_CHIP_PADDING_PX, measureLabelPx, measureTextPx } from '../../lib/fieldLabels';
+import { LABELS_UPPERCASE_KEY, measureTextPx } from '../../lib/fieldLabels';
+import LabelChip from '../LabelChip';
 import { DOCK_ASIDE_CLASS, DOCK_BUTTON_CLASS, DOCK_COLUMN_CLASS, DOCK_PANEL_CLASS, DOCK_SEPARATOR_CLASS, PAGE_COLUMNS_CLASS, SIDE_ASIDE_CLASS } from '../../lib/pageLayout';
 import { evaluateFormula } from '../../lib/evaluateFormula';
 import { useDialog } from '../DialogProvider';
@@ -858,21 +859,15 @@ function SortableField({
             заполнения; с sm — в строку, содержимое сразу за названием. */}
         <div className="flex flex-wrap sm:flex-nowrap items-start gap-x-2 gap-y-0.5">
           {/* Название поля — редактируемая плашка; колонка общая в разделе */}
-          <div className="relative max-sm:flex-1 max-sm:min-w-0 sm:shrink-0 sm:max-w-[40%] flex items-start gap-1 pt-px">
+          <div className="relative max-sm:flex-1 max-sm:min-w-0 sm:shrink-0 sm:max-w-[min(40%,16rem)] flex items-start gap-1 pt-px">
             {/* Звёздочка обязательного поля — как на странице заполнения. */}
             {isRequirable && field.required && (
               <span aria-hidden="true" title="Обязательное поле" className="absolute -left-2 top-0 text-sm font-semibold text-amber-400 select-none">*</span>
             )}
-            <input
-              type="text"
+            <LabelChip
               value={field.label || ''}
-              onChange={e => onUpdate(field.id, { label: e.target.value })}
-              placeholder="Название поля"
-              title={field.label || ''}
-              style={{ width: measureLabelPx(field.label || 'Название поля', uppercase) + LABEL_CHIP_PADDING_PX }}
-              className={`min-w-0 max-w-full bg-white/10 rounded-md px-2 py-0.5 text-sm font-medium text-white placeholder:text-zinc-500 focus:outline-none focus:bg-white/15 transition-colors ${
-                uppercase ? 'uppercase tracking-wide' : ''
-              }`}
+              onChange={label => onUpdate(field.id, { label })}
+              uppercase={uppercase}
             />
             <span className="max-sm:hidden py-0.5 text-sm text-zinc-500 select-none">:</span>
           </div>

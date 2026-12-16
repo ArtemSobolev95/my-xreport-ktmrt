@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/router';
 import pb from '../../lib/pocketbase';
 pb.autoCancellation(false);
@@ -38,7 +38,7 @@ import UserHeader from '../../components/UserHeader';
 import dynamic from 'next/dynamic';
 import { migrateQuickButtons } from '../../lib/migrateQuickButtons';
 import { migrateLegacyField } from '../../lib/migrateFieldTypes';
-import { LABELS_UPPERCASE_KEY, LABEL_CHIP_PADDING_PX, labelColumnWidth, measureLabelPx, measureTextPx, sectionLabelWidths } from '../../lib/fieldLabels';
+import { LABELS_UPPERCASE_KEY, LABEL_CHIP_PADDING_PX, measureLabelPx, measureTextPx } from '../../lib/fieldLabels';
 import { DOCK_ASIDE_CLASS, DOCK_BUTTON_CLASS, DOCK_COLUMN_CLASS, DOCK_PANEL_CLASS, DOCK_SEPARATOR_CLASS, PAGE_COLUMNS_CLASS, SIDE_ASIDE_CLASS } from '../../lib/pageLayout';
 import { evaluateFormula } from '../../lib/evaluateFormula';
 import { useDialog } from '../DialogProvider';
@@ -598,14 +598,13 @@ function BracketTextarea({
 }
 
 // Строка поля конструктора — как строка страницы заполнения (pages/filler.tsx):
-// «Название: [норма]», колонка названий общая в разделе, заголовок раздела —
+// «Название: [норма]» — содержимое сразу за названием, заголовок раздела —
 // строка с линией. Кнопки (перетащить / дублировать / удалить) — в конце
-// строки при наведении или у выбранной. Варианты «Списка» и переменные
-// «Формулы» редактируются под строкой, пока она выбрана.
+// строки при наведении или у выбранной. Варианты «Списка» редактируются
+// прямо в строке, переменные «Формулы» — под ней, пока она выбрана.
 function SortableField({
   field,
   isSelected,
-  labelColumnPx,
   uppercase,
   disableLayoutAnimation,
   onSelect,
@@ -615,7 +614,6 @@ function SortableField({
 }: {
   field: BuilderField;
   isSelected: boolean;
-  labelColumnPx: number;
   uppercase: boolean;
   disableLayoutAnimation: boolean;
   onSelect: (id: string) => void;
@@ -799,8 +797,6 @@ function SortableField({
     </div>
   );
 
-  const labelWidth = labelColumnWidth(labelColumnPx);
-
   return (
     // Раньше исчезновение строки и сдвиг соседей были двумя отдельными
     // React-рендерами, и layout="position" пересчитывал FLIP дважды —
@@ -859,10 +855,10 @@ function SortableField({
       ) : (
         <>
         {/* Узкий экран (< sm): название над содержимым, как на странице
-            заполнения; с sm — колонка названий шириной --label-w. */}
-        <div className="flex flex-wrap sm:flex-nowrap items-start gap-x-2 gap-y-0.5" style={{ '--label-w': labelWidth } as CSSProperties}>
+            заполнения; с sm — в строку, содержимое сразу за названием. */}
+        <div className="flex flex-wrap sm:flex-nowrap items-start gap-x-2 gap-y-0.5">
           {/* Название поля — редактируемая плашка; колонка общая в разделе */}
-          <div className="relative max-sm:flex-1 max-sm:min-w-0 sm:shrink-0 sm:w-[var(--label-w)] flex items-start gap-1 pt-px">
+          <div className="relative max-sm:flex-1 max-sm:min-w-0 sm:shrink-0 sm:max-w-[40%] flex items-start gap-1 pt-px">
             {/* Звёздочка обязательного поля — как на странице заполнения. */}
             {isRequirable && field.required && (
               <span aria-hidden="true" title="Обязательное поле" className="absolute -left-2 top-0 text-sm font-semibold text-amber-400 select-none">*</span>
@@ -891,19 +887,43 @@ function SortableField({
               />
             )}
 
+            {/* «Список» — сами варианты, редактируемые прямо в строке
+                (перетаскивание, ◉ — по умолчанию, − — удалить). */}
             {field.type === 'select' && (
-              <div className={`${ROW_TEXT_BASE_CLASS} text-zinc-400`}>
-                <span className="text-zinc-500">[</span>
-                {(field.options || []).filter(o => o.trim()).length > 0
-                  ? (field.options || []).filter(o => o.trim()).map((o, i, arr) => (
-                    <span key={i}>
-                      <span className={field.defaultValue === o ? 'text-amber-400' : ''}>{o}</span>
-                      {i < arr.length - 1 && <span className="text-zinc-600"> / </span>}
-                    </span>
-                  ))
-                  : <span className="text-zinc-600">варианты не заданы</span>}
-                <span className="ml-[2px] text-zinc-500">]</span>
-              </div>
+              <DndContext
+                sensors={optionSensors}
+                collisionDetection={closestCenter}
+                modifiers={[restrictToVerticalAxis]}
+                onDragEnd={handleOptionDragEnd}
+              >
+                <SortableContext items={optionIds} strategy={verticalListSortingStrategy}>
+                  <div>
+                    {/* Отступы между строками — py внутри строки, а не
+                        space-y: margin у анимируемой по высоте строки
+                        прыгал бы скачком в начале/конце анимации. */}
+                    <AnimatePresence initial={false}>
+                      {(field.options || []).map((option, index) => (
+                        <CollapseRow key={optionIds[index] ?? index}>
+                          <div className="py-0.5">
+                            <SortableOption
+                              id={optionIds[index] ?? String(index)}
+                              option={option}
+                              isDefault={field.defaultValue === option}
+                              onToggleDefault={() => onUpdate(field.id, { defaultValue: field.defaultValue === option ? '' : option })}
+                              onChange={value => handleOptionChange(index, value)}
+                              onRemove={() => handleRemoveOption(index)}
+                            />
+                          </div>
+                        </CollapseRow>
+                      ))}
+                    </AnimatePresence>
+                    <button onClick={handleAddOption} className="mt-1 inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-amber-400 transition-colors cursor-pointer">
+                      <Plus className="w-3.5 h-3.5" />
+                      Вариант
+                    </button>
+                  </div>
+                </SortableContext>
+              </DndContext>
             )}
 
             {field.type === 'formula' && (
@@ -930,50 +950,13 @@ function SortableField({
           {actions}
         </div>
 
-        {/* Редактор «Списка» / «Формулы» — под строкой, пока она выбрана. */}
+        {/* Редактор «Формулы» — под строкой, пока она выбрана. */}
         <AnimatePresence initial={false}>
-          {isSelected && (field.type === 'select' || field.type === 'formula') && (
+          {isSelected && field.type === 'formula' && (
             <CollapseRow key="editor">
-              <div className="pt-1.5 pb-1 sm:pl-[var(--label-w)]" style={{ '--label-w': labelWidth } as CSSProperties}>
-                <div className="sm:ml-2 rounded-xl bg-white/[0.03] border border-white/10 px-3 py-2">
-                  {field.type === 'select' ? (
-                    <DndContext
-                      sensors={optionSensors}
-                      collisionDetection={closestCenter}
-                      modifiers={[restrictToVerticalAxis]}
-                      onDragEnd={handleOptionDragEnd}
-                    >
-                      <SortableContext items={optionIds} strategy={verticalListSortingStrategy}>
-                        <div>
-                          <div className="pb-1 text-[11px] text-zinc-500">Варианты · <CircleDot className="inline w-3 h-3 -mt-px" /> — по умолчанию</div>
-                          {/* Отступы между строками — py внутри строки, а не
-                              space-y: margin у анимируемой по высоте строки
-                              прыгал бы скачком в начале/конце анимации. */}
-                          <AnimatePresence initial={false}>
-                            {(field.options || []).map((option, index) => (
-                              <CollapseRow key={optionIds[index] ?? index}>
-                                <div className="py-0.5">
-                                  <SortableOption
-                                    id={optionIds[index] ?? String(index)}
-                                    option={option}
-                                    isDefault={field.defaultValue === option}
-                                    onToggleDefault={() => onUpdate(field.id, { defaultValue: field.defaultValue === option ? '' : option })}
-                                    onChange={value => handleOptionChange(index, value)}
-                                    onRemove={() => handleRemoveOption(index)}
-                                  />
-                                </div>
-                              </CollapseRow>
-                            ))}
-                          </AnimatePresence>
-                          <button onClick={handleAddOption} className="mt-1 inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-amber-400 transition-colors cursor-pointer">
-                            <Plus className="w-3.5 h-3.5" />
-                            Вариант
-                          </button>
-                        </div>
-                      </SortableContext>
-                    </DndContext>
-                  ) : (
-                    <div>
+              <div className="pt-1.5 pb-1">
+                <div className="rounded-xl bg-white/[0.03] border border-white/10 px-3 py-2">
+                  <div>
                       <div className="pb-1 text-[11px] text-zinc-500">Переменные и пример значений для предпросмотра</div>
                       <AnimatePresence initial={false}>
                         {(field.variables || []).map((v, i) => (
@@ -999,8 +982,7 @@ function SortableField({
                           <input type="text" value={field.unit || ''} onChange={e => onUpdate(field.id, { unit: e.target.value })} placeholder="мм" className="w-14 bg-white/5 rounded-md border-0 px-1.5 py-0.5 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:bg-white/10 transition-colors" />
                         </label>
                       </div>
-                    </div>
-                  )}
+                  </div>
                 </div>
               </div>
             </CollapseRow>
@@ -1457,8 +1439,6 @@ setSavedSnapshot(JSON.stringify({ title: record.title || "Новый шабло�
       setLabelsUppercase(localStorage.getItem(LABELS_UPPERCASE_KEY) === '1');
     } catch {}
   }, []);
-  // Колонка названий — общая в разделе (lib/fieldLabels.ts).
-  const labelWidths = sectionLabelWidths(fields, labelsUppercase);
 
   return (
     // Раскладка — как у страницы заполнения (lib/pageLayout.ts): липкая шапка
@@ -1609,7 +1589,6 @@ setSavedSnapshot(JSON.stringify({ title: record.title || "Новый шабло�
                       key={field.id}
                       field={field}
                       isSelected={selectedFieldId === field.id}
-                      labelColumnPx={labelWidths.widths.get(labelWidths.sectionOf.get(field.id) ?? null) || 0}
                       uppercase={labelsUppercase}
                       disableLayoutAnimation={isDraggingField}
                       onSelect={setSelectedFieldId}

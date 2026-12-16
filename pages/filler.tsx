@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useLayoutEffect, useRef, useMemo, type CSSProperties } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useRouter } from 'next/router';
 import pb from '../lib/pocketbase';
@@ -11,7 +11,7 @@ import UserHeader from '../components/UserHeader';
 import { migrateQuickButtons } from '../lib/migrateQuickButtons';
 import { convertLegacyValue, isLegacyFieldType, migrateLegacyField } from '../lib/migrateFieldTypes';
 import { DOCK_BUTTON_CLASS, DOCK_COLUMN_CLASS, DOCK_PANEL_CLASS, DOCK_SEPARATOR_CLASS, PAGE_COLUMNS_CLASS } from '../lib/pageLayout';
-import { LABELS_UPPERCASE_KEY, LABEL_CHIP_PADDING_PX, LABEL_COLON_PX, measureLabelPx, measureTextPx } from '../lib/fieldLabels';
+import { LABELS_UPPERCASE_KEY, LABEL_CHIP_PADDING_PX, measureLabelPx, measureTextPx } from '../lib/fieldLabels';
 import { evaluateFormula } from '../lib/evaluateFormula';
 import { comparisonLine, formulaCommentKey, generateReport } from '../lib/generateReport';
 import { useAbbreviations } from '../hooks/useAbbreviations';
@@ -3636,17 +3636,6 @@ for (const f of visibleFields) {
   const fieldTabIndex = (fieldId: string, sectionCollapsed: boolean) =>
     !sectionCollapsed || touchBridgeIds.has(fieldId) ? 0 : -1;
 
-  // Колонка названий — общая в разделе: по самой широкой плашке его полей,
-  // но не больше 40% строки (дальше название прокручивается в своём поле).
-  // По разделу, а не по всему шаблону: одно длинное название где-то ниже
-  // не должно отодвигать содержимое во всех остальных разделах.
-  const sectionLabelPx = new Map<string | null, number>();
-  for (const f of visibleFields) {
-    if (f.type === 'header') continue;
-    const section = sectionHeaderMap.get(f.id) ?? null;
-    const w = measureLabelPx(f.label || 'Название поля', labelsUppercase) + LABEL_CHIP_PADDING_PX;
-    sectionLabelPx.set(section, Math.max(sectionLabelPx.get(section) || 0, w));
-  }
 
     
 
@@ -4132,14 +4121,13 @@ for (const f of visibleFields) {
   // Узкий экран (< sm): название — отдельной строкой над содержимым
   // (рядом остаются кнопки +/удалить), иначе колонка названий в 40%
   // ширины обрезает названия и сжимает текст в узкий столбик. С sm —
-  // прежняя раскладка в строку: ширина колонки из --label-w.
+  // в строку: содержимое сразу за названием (не выровнено по колонке).
   <div className={`relative flex flex-wrap sm:flex-nowrap items-start gap-x-2 gap-y-0.5 px-2 py-1 rounded-lg transition-colors ${
     activeFieldId === f.id ? 'bg-white/[0.04]' : 'hover:bg-white/[0.02]'
   }`}>
     {/* Название поля — редактируемое, на сером фоне */}
     <div
-      className="relative max-sm:flex-1 max-sm:min-w-0 sm:shrink-0 sm:w-[var(--label-w)] flex items-start gap-1 pt-px"
-      style={{ '--label-w': `min(${(sectionLabelPx.get(parentHeaderId ?? null) || 0) + LABEL_COLON_PX}px, 40%)` } as CSSProperties}
+      className="relative max-sm:flex-1 max-sm:min-w-0 sm:shrink-0 sm:max-w-[40%] flex items-start gap-1 pt-px"
     >
       {/* Обязательное поле — звёздочка у названия (вне потока: ширина
           колонки названий не меняется). */}

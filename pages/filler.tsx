@@ -115,7 +115,6 @@ const RatingField = ({
 // поле шаблона с этим id (в phrase_memory у него своя память фраз).
 const STATE_AFTER_FIELD_ID = '__state_after__';
 // Ключ localStorage: попап «Находки» над «Заключением» свёрнут.
-const FINDINGS_COLLAPSED_KEY = 'filler_findings_collapsed';
 const STATE_AFTER_FIELD: BuilderField = { id: STATE_AFTER_FIELD_ID, type: 'text', label: 'Примечание' };
 // Отступы и шрифт поля «Примечания» — общие у textarea и слоя ИИ-подсказки.
 const STATE_AFTER_TEXT_CLASS = 'px-3.5 py-2.5 text-sm';
@@ -311,25 +310,6 @@ function FillerPage() {
       return !prev;
     });
   };
-  // Попап «Находки» под «Заключением» свёрнут до одной строки — чтобы
-  // большой попап не мешал переходить к разделам. Запоминается в этом
-  // браузере; запрос автозаключения (Alt+Z) разворачивает его, иначе
-  // результат был бы не виден.
-  const [findingsCollapsed, setFindingsCollapsed] = useState(false);
-  useEffect(() => {
-    try {
-      setFindingsCollapsed(localStorage.getItem(FINDINGS_COLLAPSED_KEY) === '1');
-    } catch {}
-  }, []);
-  const toggleFindingsCollapsed = () => {
-    setFindingsCollapsed(prev => {
-      try { localStorage.setItem(FINDINGS_COLLAPSED_KEY, prev ? '0' : '1'); } catch {}
-      return !prev;
-    });
-  };
-  useEffect(() => {
-    if (conclusionLoading) setFindingsCollapsed(false);
-  }, [conclusionLoading]);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Все');
   const [newAbbrText, setNewAbbrText] = useState('');
@@ -2412,8 +2392,8 @@ const checkRequired = (): boolean => {
 
 // Попап «Находки» открыт под «Заключением» (десктоп): если он не помещается
 // на экране, страница докручивается вниз — но не дальше, чем нужно, чтобы
-// само поле оставалось видно у верха. Пересчёт — после анимации раскрытия
-// (COLLAPSE) и при смене содержимого (вариант заключения, загрузка).
+// само поле оставалось видно у верха. Пересчёт — после появления попапа
+// и при смене содержимого (вариант заключения, загрузка).
 const findingsPopupVisible = !!activeFieldId && findings.length > 0
   && template?.fields.find((f: BuilderField) => f.id === activeFieldId)?.type === 'conclusion';
 useEffect(() => {
@@ -2430,7 +2410,7 @@ useEffect(() => {
   }, 260);
   return () => clearTimeout(t);
 // eslint-disable-next-line react-hooks/exhaustive-deps
-}, [findingsPopupVisible, activeFieldId, findingsCollapsed, conclusionDraft, conclusionLoading]);
+}, [findingsPopupVisible, activeFieldId, conclusionDraft, conclusionLoading]);
 
 // === АВТОЗАКЛЮЧЕНИЕ ===
 // Alt+Z или кнопка в попапе находок: модель формулирует заключение по
@@ -4411,36 +4391,14 @@ for (const f of visibleFields) {
           // открытой клавиатуре попап не помещался под полем и обрезался.
           className="absolute top-full left-0 right-0 mt-2 z-40 max-h-[calc(50vh-7rem)] max-lg:max-h-[min(calc(50vh-7rem),calc(var(--vv-height,100dvh)-14rem))] flex flex-col rounded-2xl bg-zinc-900 border border-white/10 shadow-2xl overflow-hidden"
         >
-          {/* Шапка — закреплена (не прокручивается со списком); вся строка
-              сворачивает/разворачивает попап. */}
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={toggleFindingsCollapsed}
-            aria-expanded={!findingsCollapsed}
-            className="shrink-0 w-full flex items-center gap-2 px-3.5 py-2 text-left text-[11px] text-zinc-500 hover:bg-white/[0.03] transition-colors cursor-pointer"
-          >
+          {/* Шапка — закреплена (не прокручивается со списком). Сворачивать
+              попап больше незачем: он под полем и ничего не закрывает. */}
+          <div className="shrink-0 flex items-center gap-2 px-3.5 py-2 text-[11px] text-zinc-500">
             Находки
             <span className="tabular-nums">{findings.length}</span>
-            {findingsCollapsed && conclusionDraft?.fieldId === f.id && (
-              <span className="inline-flex items-center gap-1 text-amber-400">
-                <Sparkles className="w-3 h-3" aria-hidden="true" />
-                есть вариант заключения
-              </span>
-            )}
-            <span className="ml-auto inline-flex items-center gap-1 text-zinc-400">
-              {findingsCollapsed ? 'Развернуть' : 'Свернуть'}
-              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${findingsCollapsed ? '' : 'rotate-180'}`} aria-hidden="true" />
-            </span>
-          </button>
+          </div>
 
-          <AnimatePresence initial={false}>
-          {!findingsCollapsed && (
-          <motion.div
-            key="findings-body"
-            {...COLLAPSE}
-            className="min-h-0 flex flex-col overflow-hidden"
-          >
+          <div className="min-h-0 flex flex-col overflow-hidden">
           {/* Автозаключение — сразу под шапкой, ближе к полю; не
               прокручивается вместе со списком находок. */}
           <div className="shrink-0 border-y border-white/10 px-3.5 py-2 text-xs">
@@ -4514,9 +4472,7 @@ for (const f of visibleFields) {
             ))}
           </div>
           </div>
-          </motion.div>
-          )}
-          </AnimatePresence>
+          </div>
         </motion.div>
       )}
     </AnimatePresence>

@@ -45,7 +45,10 @@ routerAdd("POST", "/api/conclude", (e) => {
         .slice(0, 6)
         .map((x) => ({ draft: clip(x && x.draft, 1500).trim(), final: clip(x && x.final, 1500).trim() }))
         .filter((x) => x.draft && x.final);
+    // rules — правила врача, autoRules — выведенные ИИ из правок. Старые
+    // клиенты присылали всё одним списком rules (правила врача первыми).
     const rules = list(body.rules, 30, 300);
+    const autoRules = list(body.autoRules, 12, 300);
     // «Состояние после …» из примечания (операция, вмешательство) — первой
     // строкой заключения. Предложение до точки перед следующим предложением
     // (точки в датах «12.05.2024» его не обрывают).
@@ -68,6 +71,7 @@ routerAdd("POST", "/api/conclude", (e) => {
         "Leave out findings the doctor described as of doubtful, uncertain or no clinical significance, as incidental or as a variant of normal.",
         "Add recommendations only if the doctor's previous conclusions contain them.",
         "The doctor's rules and corrections of your previous drafts (if given) show their personal preferences: what they leave out of the conclusion, what they add, which wording they prefer. Follow them strictly - they take priority over the general style rules above - but still never invent findings.",
+        "If they conflict, the priority is: the doctor's own rules, then the rules inferred from their corrections, then the previous drafts and what was signed, then the general style rules above. A lower-priority rule never overrides a higher one.",
         "If the doctor has already started the conclusion, keep their text as is and complete it.",
         "Return only the conclusion text, without a heading, quotes or explanations.",
     ].concat(style.FORBIDDEN).join("\n");
@@ -82,7 +86,10 @@ routerAdd("POST", "/api/conclude", (e) => {
     }
     if (normal) parts.push("The template's conclusion for a normal study: " + normal);
     if (rules.length) {
-        parts.push("The doctor's rules for this conclusion - follow every one of them:\n" + rules.map((x) => "- " + x).join("\n"));
+        parts.push("The doctor's own rules for this conclusion - follow every one of them; they override everything else:\n" + rules.map((x) => "- " + x).join("\n"));
+    }
+    if (autoRules.length) {
+        parts.push("Rules inferred from the doctor's corrections - follow them unless they conflict with the doctor's own rules:\n" + autoRules.map((x) => "- " + x).join("\n"));
     }
     if (edits.length) {
         parts.push("Your previous drafts for this template and what the doctor finally signed (N stands for a number). Notice what they deleted, added and rephrased, and make the same changes yourself now; an identical pair means the draft was accepted as is:\n" +

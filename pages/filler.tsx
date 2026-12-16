@@ -2453,10 +2453,10 @@ const requestConclusion = async (fieldId: string) => {
         note: isStateAfterActive ? stateAfterText : '',
         // Как врач правил прошлые черновики и его правила для заключения.
         edits: (phraseMemory.conclusionEdits[fieldId] || []).slice(0, 6).map(x => ({ draft: x.draft, final: x.final })),
-        rules: [
-          ...(phraseMemory.conclusionRules[fieldId]?.manual || []),
-          ...(phraseMemory.conclusionRules[fieldId]?.auto || []),
-        ],
+        // Свои правила врача — отдельно от выведенных ИИ: при конфликте
+        // главнее они (pb_hooks/conclude.pb.js).
+        rules: phraseMemory.conclusionRules[fieldId]?.manual || [],
+        autoRules: phraseMemory.conclusionRules[fieldId]?.auto || [],
       },
     });
     if (seq !== conclusionSeqRef.current) return;

@@ -33,7 +33,8 @@ routerAdd("POST", "/api/conclusion-rules", (e) => {
         .map((x) => ({ draft: clip(x && x.draft, 1500).trim(), final: clip(x && x.final, 1500).trim() }))
         .filter((x) => x.draft && x.final);
     // Текущие правила ИИ — уточнить, а не начинать с нуля; правила врача —
-    // не повторять; удалённые врачом — не выводить снова.
+    // окончательные: не повторять и не противоречить им, даже если отдельные
+    // пары как будто против (врачу виднее); удалённые врачом — не выводить снова.
     const current = list(body.current, 20, 300);
     const manual = list(body.manual, 30, 300);
     const removed = list(body.removed, 30, 300);
@@ -46,7 +47,8 @@ routerAdd("POST", "/api/conclusion-rules", (e) => {
         "You get pairs: the AI draft and the conclusion the doctor finally signed after editing it. Infer the doctor's stable preferences from what they consistently delete, add, merge, reorder or rephrase (e.g. leave out minor degenerative changes, write \"синовит\" instead of \"признаки синовита\", do not mention the side, put the main diagnosis first).",
         "Write rules only for patterns supported by the pairs. Prefer patterns seen in two or more pairs; a single pair is enough only for a clear wording substitution. Pairs where the draft was accepted unchanged confirm the current behaviour - do not write rules against it.",
         "Each rule is one short imperative sentence in Russian (address the AI, e.g. \"Не выносить в заключение ...\", \"Писать «...» вместо «...»\"). Generalize from the specific case to the type of finding or wording, but do not copy patient-specific details, numbers or sides. No more than 12 rules, most important first.",
-        "Keep the current rules that are still consistent with the pairs (you may reword or merge them), drop the ones the newer pairs contradict. Do not repeat the doctor's own rules. Never produce rules the doctor has deleted, or rules with the same meaning.",
+        "Keep the current rules that are still consistent with the pairs (you may reword or merge them), drop the ones the newer pairs contradict. Never produce rules the doctor has deleted, or rules with the same meaning.",
+        "The doctor's own rules are final. Do not repeat them, and never produce a rule that contradicts, weakens, narrows or makes an exception to any of them - even if some pairs seem to go against it: then skip that pattern. Drop any current rule that conflicts with the doctor's own rules.",
         "Answer ONLY with JSON, no code fences: {\"rules\": [\"...\", ...]}. If there are no stable preferences, return an empty list.",
     ].join("\n");
 
@@ -55,7 +57,7 @@ routerAdd("POST", "/api/conclusion-rules", (e) => {
     parts.push("Pairs, newest first (N stands for a number):\n" +
         edits.map((x, i) => (i + 1) + ") Draft: " + x.draft + "\n   Signed: " + x.final + (x.draft === x.final ? "\n   (accepted unchanged)" : "")).join("\n"));
     if (current.length) parts.push("Current rules:\n" + current.map((x) => "- " + x).join("\n"));
-    if (manual.length) parts.push("The doctor's own rules (already applied, do not repeat):\n" + manual.map((x) => "- " + x).join("\n"));
+    if (manual.length) parts.push("The doctor's own rules (final - do not repeat or contradict them):\n" + manual.map((x) => "- " + x).join("\n"));
     if (removed.length) parts.push("Rules the doctor deleted (never produce them again):\n" + removed.map((x) => "- " + x).join("\n"));
 
     const res = ai.complete(system, parts.join("\n\n"), { route: "RULES", maxTokens: 1200, timeout: 60, userId: e.auth.id });

@@ -1,10 +1,10 @@
 'use client';
-import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useRouter } from 'next/router';
 import pb from '../lib/pocketbase';
 pb.autoCancellation(false);
-import { Copy, Download, Upload, ChevronDown, ChevronRight, Settings, Search, Trash2, Home, BookmarkIcon, RotateCcw, XCircle, Paperclip, Plus, Minus, Pencil, Link as LinkIcon, ExternalLink, Sparkles, SpellCheck, X, Loader2, Check, MoreHorizontal, ChevronsDownUp } from 'lucide-react';
+import { Copy, Download, Upload, ChevronDown, ChevronRight, Settings, Search, Trash2, Home, BookmarkIcon, RotateCcw, XCircle, Paperclip, Plus, Minus, Pencil, Link as LinkIcon, ExternalLink, Sparkles, SpellCheck, X, Loader2, Check, MoreHorizontal, ChevronsDownUp, Image as ImageIcon } from 'lucide-react';
 import type { BuilderField, QuickButtonGroup, Template } from '../types/builder';
 import withAuth from '../components/withAuth';
 import UserHeader from '../components/UserHeader';
@@ -24,6 +24,7 @@ import SelectPill from '../components/SelectPill';
 import CollapseRow from '../components/CollapseRow';
 import SmoothHeight from '../components/SmoothHeight';
 import { recordTemplateUse } from '../lib/templateUsage';
+import NoteViewer, { isImageUrl } from '../components/NoteViewer';
 import AnimatedModal, { ModalBody, ModalButton, ModalFooter, ModalHeader, MODAL_INPUT_CLASS } from '../components/AnimatedModal';
 import { DURATION, EASE, FADE, COLLAPSE } from '../lib/motion';
 import { randomId } from '../lib/randomId';
@@ -412,6 +413,8 @@ const handleComparisonDateChange = (e: React.ChangeEvent<HTMLInputElement>, inde
   setComparisonDates(newDates);
 };
   const [showNotesModal, setShowNotesModal] = useState(false);
+  // Плавающее окно с заметкой (components/NoteViewer.tsx): индекс в viewableNotes.
+  const [noteViewerIndex, setNoteViewerIndex] = useState<number | null>(null);
   const [showStateAfterModal, setShowStateAfterModal] = useState(false);
   const [showAbbrModal, setShowAbbrModal] = useState(false);
   const [showSaveModal, setShowSaveModal] = useState(false);
@@ -1856,6 +1859,9 @@ const handleClearDraft = async () => {
     }
     return links;
   }, [template, deletedFieldIds]);
+  // Заметки, которые открываются в плавающем окне: http(s), без mailto.
+  const viewableNotes = useMemo(() => notesLinks.filter(l => isSafeUrl(l.url) && !/^mailto:/i.test(l.url)), [notesLinks]);
+  const closeNoteViewer = useCallback(() => setNoteViewerIndex(null), []);
 
   const filteredAbbreviations = Object.entries(abbreviations)
     .filter(([abbr, info]) => {
@@ -4989,15 +4995,38 @@ for (const f of visibleFields) {
               href={link.url}
               target="_blank"
               rel="noopener noreferrer"
+              // Обычный клик — в плавающем окне на этой же странице; с Ctrl/⌘,
+              // Shift или средней кнопкой — как обычная ссылка (новая вкладка).
+              onClick={(e) => {
+                const at = viewableNotes.findIndex(n => n.url === link.url && n.text === link.text);
+                if (at === -1 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                setShowNotesModal(false);
+                setNoteViewerIndex(at);
+              }}
               className="group flex items-center gap-2.5 -mx-3 px-3 py-2 rounded-lg text-sm text-white hover:bg-white/5 hover:text-amber-400 transition-colors"
             >
               <LinkIcon className="w-4 h-4 shrink-0 text-zinc-500 group-hover:text-amber-400 transition-colors" />
               <span className="flex-1 min-w-0 truncate">{link.text}</span>
-              <ExternalLink className="w-3.5 h-3.5 shrink-0 text-zinc-600 group-hover:text-amber-400 transition-colors" />
+              {isImageUrl(link.url)
+                ? <ImageIcon className="w-3.5 h-3.5 shrink-0 text-zinc-600 group-hover:text-amber-400 transition-colors" />
+                : <ExternalLink className="w-3.5 h-3.5 shrink-0 text-zinc-600 group-hover:text-amber-400 transition-colors" />}
             </a>
           ))}
         </ModalBody>
       </AnimatedModal>
+
+      <AnimatePresence>
+        {noteViewerIndex !== null && viewableNotes[noteViewerIndex] && (
+          <NoteViewer
+            key="note-viewer"
+            items={viewableNotes}
+            index={noteViewerIndex}
+            onIndexChange={setNoteViewerIndex}
+            onClose={closeNoteViewer}
+          />
+        )}
+      </AnimatePresence>
 
       <AnimatedModal
         open={showSecondOpinionModal}

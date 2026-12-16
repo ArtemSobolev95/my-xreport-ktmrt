@@ -485,6 +485,8 @@ export function buildAgreementStats(template: TemplateMemory, recent: RecentText
 // с серединой фразы что-то значило.
 const MIN_TAIL_LETTERS = 4;
 const MIN_WORD_PREFIX = 3;
+// Сколько вариантов подсказки перебирается стрелками ↑/↓.
+const MAX_OPTIONS = 8;
 // Следующая фраза без набранного начала — только если она устойчиво идёт
 // после предыдущей.
 const NEXT_MIN_COUNT = 2;
@@ -546,6 +548,32 @@ export function suggestFromMemory(
   fits: GhostFit[] = [KEEP_AS_IS],
   now = Date.now(),
 ): MemorySuggestion | null {
+  return suggestOptionsFromMemory(mem, lexicon, textBefore, avoid, agreement, fits, 1, now)[0] ?? null;
+}
+
+// Варианты подсказки для переключения стрелками ↑/↓. Первый — та же
+// подсказка, что дал бы suggestFromMemory; дальше — другие подходящие
+// выученные фразы, затем другие формы недонабранного слова (окончания).
+// Пусто — подсказки нет вовсе (других вариантов без основного не бывает).
+export function suggestOptionsFromMemory(
+  mem: FieldMemory | undefined,
+  lexicon: Map<string, { t: string; w: number }>,
+  textBefore: string,
+  avoid: string[] = [],
+  agreement: AgreementStats | null = null,
+  fits: GhostFit[] = [KEEP_AS_IS],
+  limit = MAX_OPTIONS,
+  now = Date.now(),
+): MemorySuggestion[] {
+  const out: MemorySuggestion[] = [];
+  const seen = new Set<string>();
+  // true — набрано сколько нужно, дальше не ищем.
+  const emit = (text: string | null, source: MemorySuggestion['source']): boolean => {
+    const key = (text || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (key && !seen.has(key)) { seen.add(key); out.push({ text: text!, source }); }
+    return out.length >= limit;
+  };
+
   const parts = textBefore.split(SEPARATOR);
   const currentRaw = parts[parts.length - 1] || '';
   const current = toKey(normalizePhrase(currentRaw));
@@ -561,8 +589,8 @@ export function suggestFromMemory(
 
   const earlier = earlierSize(textBefore);
   if (earlier) {
-    const text = fits[0](earlier, 'earlier');
-    return text ? { text, source: 'earlier' } : null;
+    emit(fits[0](earlier, 'earlier'), 'earlier');
+    return out;
   }
 
   // Недонабранное слово и его форма по согласованию: продолжение фразы,
@@ -609,69 +637,75 @@ export function suggestFromMemory(
         for (const c of candidates) {
           const ghost = toGhostFromMemory(textBefore, c.cont);
           if (!ghost || isAvoided(ghost)) continue;
-          const fitted = fit(ghost, 'memory');
-          if (fitted) return { text: fitted, source: 'memory' };
+          if (emit(fit(ghost, 'memory'), 'memory')) return out;
         }
       }
       if (candidates.length) break;
     }
   }
 
-  // 2) Начало новой фразы: обычно следующая за предыдущей.
+  // 2) Начало новой фразы: обычно следующая за предыдущей. Подсказывается,
+  // только если одна заметно чаще остальных; остальные — варианты после неё.
   if (mem && !current && completed.length > 0) {
     let total = 0;
-    let best: { e: PhraseEntry; n: number } | null = null;
+    const next: { e: PhraseEntry; n: number }[] = [];
     for (const [key, e] of Object.entries(mem)) {
       const n = e.p?.[prevKey] || 0;
       if (!n || present.has(key)) continue;
       total += n;
-      if (!best || n > best.n) best = { e, n };
+      next.push({ e, n });
     }
+    next.sort((a, b) => b.n - a.n);
+    const best = next[0];
     if (best && best.n >= NEXT_MIN_COUNT && best.n >= NEXT_DOMINANCE * total) {
       // После точки — с заглавной, после запятой — строчной.
       const afterPeriod = /[.!?…\n]\s*$/.test(textBefore);
-      const text = untilSlot(afterPeriod ? best.e.t.charAt(0).toUpperCase() + best.e.t.slice(1) : best.e.t);
-      const ghost = toGhostFromMemory(textBefore, text);
-      if (ghost && !isAvoided(ghost)) {
+      for (const { e } of next) {
+        const text = untilSlot(afterPeriod ? e.t.charAt(0).toUpperCase() + e.t.slice(1) : e.t);
+        const ghost = toGhostFromMemory(textBefore, text);
+        if (!ghost || isAvoided(ghost)) continue;
         for (const fit of fits) {
           const fitted = fit(ghost, 'memory');
-          if (fitted) return { text: fitted, source: 'memory' };
+          if (fitted) { if (emit(fitted, 'memory')) return out; break; }
         }
       }
     }
   }
 
-  // 3) Дописать слово из словаря врача.
+  // 3) Дописать слово из словаря врача: сначала форма, которую подсказали
+  // бы сами по себе (по согласованию или самая частая), затем остальные
+  // формы этого слова — как варианты.
   if (partial.length >= MIN_WORD_PREFIX && !/[\p{N}]/u.test(charBefore)) {
     const p = partial.toLowerCase();
-    // Форма по согласованию с предыдущими словами предложения.
-    if (agreed !== null) {
-      // Набранное уже и есть нужная форма — дописывать нечего.
-      if (agreed.toLowerCase() === p) return null;
-      const completion = agreed.slice(p.length);
-      if (!isAvoided(completion)) return { text: fits[0](completion, 'words') || completion, source: 'words' };
-    }
+    // Набранное уже и есть нужная форма — дописывать нечего.
+    if (agreed !== null && agreed.toLowerCase() === p) return out;
+    const word = (completion: string) => (completion && !isAvoided(completion) ? fits[0](completion, 'words') || completion : null);
     const matches = [...lexicon.entries()].filter(([k]) => k.length >= p.length + 2 && k.startsWith(p));
-    // Набранное уже само слово из словаря — дописываем, только если более
-    // длинная форма встречается заметно чаще.
-    const exact = lexicon.get(p)?.w || 0;
-    if (matches.length && Math.max(...matches.map(([, v]) => v.w)) > 2 * exact) {
-      matches.sort((a, b) => b[1].w - a[1].w);
+    matches.sort((a, b) => b[1].w - a[1].w);
+    // Самая частая форма — если набранное само не слово из словаря или
+    // более длинная форма встречается заметно чаще.
+    const dominant = (): string | null => {
+      const exact = lexicon.get(p)?.w || 0;
+      if (!matches.length || matches[0][1].w <= 2 * exact) return null;
       const total = matches.reduce((s, [, v]) => s + v.w, 0);
-      let completion: string;
-      if (matches[0][1].w >= WORD_DOMINANCE * total) {
-        completion = matches[0][1].t.slice(p.length);
-      } else {
-        // Формы расходятся — общая часть всех вариантов (не короче
-        // 2 букв сверх набранного), иначе — ничего.
-        let common = matches[0][0];
-        for (const [k] of matches) { let i = 0; while (i < common.length && common[i] === k[i]) i++; common = common.slice(0, i); }
-        completion = common.length >= p.length + 2 ? matches[0][1].t.slice(p.length, common.length) : '';
+      if (matches[0][1].w >= WORD_DOMINANCE * total) return matches[0][1].t.slice(p.length);
+      // Формы расходятся — общая часть всех вариантов (не короче
+      // 2 букв сверх набранного), иначе — ничего.
+      let common = matches[0][0];
+      for (const [k] of matches) { let i = 0; while (i < common.length && common[i] === k[i]) i++; common = common.slice(0, i); }
+      return common.length >= p.length + 2 ? matches[0][1].t.slice(p.length, common.length) : null;
+    };
+    // Форма по согласованию; отклонённая — тогда самая частая.
+    const primary = (agreed !== null ? word(agreed.slice(p.length)) : null) ?? word(dominant() || '');
+    if (primary && emit(primary, 'words')) return out;
+    // Остальные формы — только как варианты к уже предложенному.
+    if (out.length) {
+      for (const [, v] of matches) {
+        if (emit(word(v.t.slice(p.length)), 'words')) return out;
       }
-      if (completion && !isAvoided(completion)) return { text: fits[0](completion, 'words') || completion, source: 'words' };
     }
   }
-  return null;
+  return out;
 }
 
 // Стык подсказки из памяти с набранным текстом: cont — продолжение с

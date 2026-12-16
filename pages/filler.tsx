@@ -17,7 +17,7 @@ import { comparisonLine, formulaCommentKey, generateReport } from '../lib/genera
 import { useAbbreviations } from '../hooks/useAbbreviations';
 import { usePhraseMemory } from '../hooks/usePhraseMemory';
 import { unfinishedWords } from '../lib/agreement';
-import { buildAgreementStats, buildLexicon, firstWord, isEdited, normalizeRule, rankedPhrases, removeRule, RULES_EVERY, selectExamples, suggestFromMemory, suggestedPhrase, midTextFits, SLOT } from '../lib/phraseMemory';
+import { buildAgreementStats, buildLexicon, firstWord, isEdited, normalizeRule, rankedPhrases, removeRule, RULES_EVERY, selectExamples, suggestOptionsFromMemory, suggestedPhrase, midTextFits, SLOT } from '../lib/phraseMemory';
 import { changePairs } from '../lib/textDiff';
 import { useDialog } from '../components/DialogProvider';
 import SelectPill from '../components/SelectPill';
@@ -205,6 +205,25 @@ const SECTION_GLIDE_MAX_MS = 340;
 // плашка скрыта, — поле с фокусом не должно оказаться под ней.
 const SECTION_BAR_PX = 40;
 
+// Варианты подсказки, ещё подходящие к набранному после её появления
+// (индексы в options); без options — единственный показанный.
+function ghostOptionIndices(g: { ghost: string; options?: { text: string }[] }, typed: string): number[] {
+  if (!g.options?.length) return [0];
+  const t = typed.toLowerCase();
+  return g.options.flatMap((o, i) => (o.text.toLowerCase().startsWith(t) && o.text.slice(t.length).trim() ? [i] : []));
+}
+
+// «2/3 ↑↓» в конце поля (после «]»), когда вариантов подсказки несколько.
+// В конце — чтобы не менять переносы строк самого текста.
+function GhostOptionsBadge({ nth, count }: { nth: number; count: number }) {
+  if (count < 2) return null;
+  return (
+    <span className="ml-2 inline-block whitespace-nowrap rounded bg-white/5 px-1.5 align-middle text-[11px] leading-4 font-medium tabular-nums text-zinc-500">
+      {nth}/{count} ↑↓
+    </span>
+  );
+}
+
 function FillerPage() {
   const router = useRouter();
   const dialog = useDialog();
@@ -248,7 +267,11 @@ function FillerPage() {
   // тогда подсказки показываются в середине текста (см. ghostContext).
   const [caret, setCaret] = useState<{ fieldId: string; pos: number; typed?: boolean } | null>(null);
   // Ответ модели для конкретного текста до курсора.
-  const [aiGhost, setAiGhost] = useState<{ fieldId: string; textBefore: string; ghost: string; model: string } | null>(null);
+  // options — все подходящие варианты (переключаются ↑/↓), index — показанный.
+  const [aiGhost, setAiGhost] = useState<{
+    fieldId: string; textBefore: string; ghost: string; model: string;
+    options?: { text: string; source: string }[]; index?: number;
+  } | null>(null);
   // Скрытые по Esc: id поля → тексты до курсора, где подсказку не показывать.
   const [dismissedGhosts, setDismissedGhosts] = useState<Record<string, Set<string>>>({});
   // Исправления из проверки протокола (pb_hooks/review.pb.js): id поля →
@@ -1327,7 +1350,11 @@ const handleClearDraft = async () => {
     const typed = textBefore.slice(aiGhost.textBefore.length);
     if (!aiGhost.ghost.toLowerCase().startsWith(typed.toLowerCase())) return null;
     const rest = aiGhost.ghost.slice(typed.length);
-    return rest.trim() ? { fieldId: ghostContext.fieldId, pos: ghostContext.pos, ghost: rest } : null;
+    if (!rest.trim()) return null;
+    // Счётчик вариантов «2/3» — среди тех, что ещё подходят к набранному.
+    const fitting = ghostOptionIndices(aiGhost, typed);
+    const nth = fitting.indexOf(aiGhost.index ?? 0) + 1;
+    return { fieldId: ghostContext.fieldId, pos: ghostContext.pos, ghost: rest, nth, count: fitting.length };
   }, [ghostContext, aiGhost]);
 
   // Подсказка в середине текста: текст справа от курсора должен сдвинуться
@@ -1408,6 +1435,20 @@ const handleClearDraft = async () => {
   // между полями), Esc — скрыть подсказку для этого места.
   const handleGhostKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>, fieldId: string): boolean => {
     if (!ghost || ghost.fieldId !== fieldId || e.nativeEvent.isComposing) return false;
+
+    // ↑/↓ — следующий/предыдущий вариант (по кругу). Вариант один — стрелки
+    // двигают курсор, как обычно.
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey
+        && aiGhost && ghostContext && ghost.count > 1) {
+      e.preventDefault();
+      const typed = ghostContext.textBefore.slice(aiGhost.textBefore.length);
+      const fitting = ghostOptionIndices(aiGhost, typed);
+      const at = Math.max(0, fitting.indexOf(aiGhost.index ?? 0));
+      const i = fitting[(at + (e.key === 'ArrowDown' ? 1 : -1) + fitting.length) % fitting.length];
+      const o = aiGhost.options![i];
+      setAiGhost({ ...aiGhost, ghost: o.text, model: o.source, index: i });
+      return true;
+    }
 
     if (e.key === 'ArrowRight' && !e.shiftKey && !e.metaKey) {
       e.preventDefault();
@@ -2097,9 +2138,9 @@ initializeCollapsedState(record.fields);
     const mem = phraseMemory.memory[fieldId];
     // Курсор не в конце — подсказка подгоняется к тексту справа (midTextFits).
     const fits = textAfter.trim() ? midTextFits(textBefore, textAfter, lexicon, mem) : undefined;
-    const s = fits === null ? null : suggestFromMemory(mem, lexicon, textBefore, phraseMemory.rejected[fieldId], agreement, fits);
-    if (!s) { setAiGhost(null); return; }
-    setAiGhost({ fieldId, textBefore, ghost: s.text, model: s.source });
+    const options = fits === null ? [] : suggestOptionsFromMemory(mem, lexicon, textBefore, phraseMemory.rejected[fieldId], agreement, fits);
+    if (!options.length) { setAiGhost(null); return; }
+    setAiGhost({ fieldId, textBefore, ghost: options[0].text, model: options[0].source, options, index: 0 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ghostContext, ghost === null, lexicon, agreement]);
 
@@ -4128,6 +4169,7 @@ for (const f of visibleFields) {
               </>
             ) : (value || f.placeholder || '')}
             <span className={BRACKET_CLOSE_CLASS}>]</span>
+            {ghost?.fieldId === f.id && <GhostOptionsBadge nth={ghost.nth} count={ghost.count} />}
             {/* Единица (поля, бывшие «Числом») — после скобки, как раньше. */}
             {f.unit && <span className="ml-1.5 text-zinc-500">{f.unit}</span>}
           </div>
@@ -4900,6 +4942,7 @@ for (const f of visibleFields) {
                 ИИ-подсказки пишут в вашем стиле по этим фразам — они собираются из скопированных и сохранённых протоколов.{' '}
                 <span className="text-zinc-400">→</span> — принять,{' '}
                 <span className="text-zinc-400">Ctrl/⌥+→</span> — одно слово,{' '}
+                <span className="text-zinc-400">↑/↓</span> — другой вариант,{' '}
                 <span className="text-zinc-400">Esc</span> — скрыть.
               </div>
             </>
@@ -5330,12 +5373,14 @@ for (const f of visibleFields) {
                 <wbr />
                 <span className="text-zinc-500">{ghost.ghost}</span>
                 <span className="text-white">{stateAfterText.slice(ghost.pos)}</span>
+                <GhostOptionsBadge nth={ghost.nth} count={ghost.count} />
               </div>
             )}
           </div>
           <p className="mt-2 text-xs text-zinc-500 leading-relaxed">
             ИИ дописывает по вашим прошлым примечаниям: <span className="text-zinc-400">→</span> — принять,{' '}
-            <span className="text-zinc-400">Ctrl/⌥+→</span> — одно слово, <span className="text-zinc-400">Esc</span> — скрыть.{' '}
+            <span className="text-zinc-400">Ctrl/⌥+→</span> — одно слово, <span className="text-zinc-400">↑/↓</span> — другой вариант,{' '}
+            <span className="text-zinc-400">Esc</span> — скрыть.{' '}
             <span className="text-zinc-400">Enter</span> — применить.
           </p>
         </ModalBody>

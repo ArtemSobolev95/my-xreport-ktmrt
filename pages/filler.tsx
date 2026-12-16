@@ -3999,12 +3999,15 @@ for (const f of visibleFields) {
       // Внешний grid + grid-rows-[0fr] — плавное сворачивание раздела, как и
       // раньше у карточек; обрезка (overflow-hidden) — только пока строка
       // свёрнута/появляется/удаляется, иначе резались бы всплывающие окна.
+      // Один класс grid-rows за раз: раньше у добавляемой/удаляемой строки
+      // стояли сразу [1fr] и [0fr], побеждал [1fr] — строка появлялась и
+      // исчезала без анимации.
       <div
         key={f.id}
         data-field-id={f.id}
         className={`grid group/card transition-[grid-template-rows,opacity] ${skipSectionTransition || (parentHeaderId && instantSections?.has(parentHeaderId)) ? 'duration-0' : 'duration-200'} ease-in-out
-          ${isSectionCollapsed ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]'}
-          ${newlyAddedId === f.id || isRemoving ? 'opacity-0 grid-rows-[0fr]' : ''}
+          ${isAnimatingOut ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]'}
+          ${newlyAddedId === f.id || isRemoving ? 'opacity-0' : ''}
         `}
       >
       <div className={`min-h-0 min-w-0 ${isAnimatingOut ? 'overflow-hidden' : ''}`}>

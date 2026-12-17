@@ -30,7 +30,7 @@ export default function LabelChip({
 }: Props) {
   const caseClass = uppercase ? 'uppercase tracking-wide' : '';
   return (
-    <div className={`inline-grid min-w-0 max-w-full rounded-md transition-colors ${toneClass}`}>
+    <div className={`inline-grid min-w-0 max-w-full rounded-lg transition-colors ${toneClass}`}>
       {/* Копия текста задаёт размер; пробел в конце — место под курсор. */}
       <span aria-hidden="true" className={`${TEXT_CLASS} ${caseClass} invisible`}>
         {(value || placeholder) + ' '}

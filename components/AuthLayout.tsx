@@ -8,7 +8,7 @@ import { MODAL_INPUT_CLASS } from './AnimatedModal';
 // Общий каркас страниц входа, регистрации и подтверждения почты — в том же
 // стиле, что и остальное приложение: над карточкой — крупное название
 // приложения текстом (без иконки), карточка как у модальных окон (zinc-900, border-white/10, rounded-3xl),
-// поля и кнопки — те же MODAL_INPUT_CLASS и h-9/h-10 rounded-lg, что в
+// поля и кнопки — те же MODAL_INPUT_CLASS и h-9 rounded-xl, что в
 // модалках и билдере. Раньше у каждой из трёх страниц была своя вёрстка
 // (крупные поля py-4 rounded-2xl, text-3xl заголовки), выбивавшаяся из
 // интерфейса.
@@ -74,7 +74,7 @@ export function AuthButton({
     <button
       {...props}
       disabled={props.disabled || loading}
-      className={`w-full h-10 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+      className={`w-full h-9 inline-flex items-center justify-center gap-2 rounded-xl text-sm font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
         variant === 'primary'
           ? 'bg-amber-400 text-zinc-950 hover:bg-amber-300'
           : 'bg-white/5 text-zinc-200 hover:bg-white/10 hover:text-white'

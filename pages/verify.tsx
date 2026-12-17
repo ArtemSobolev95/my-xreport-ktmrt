@@ -49,7 +49,7 @@ export default function VerifyPage() {
         {status !== 'loading' && (
           <Link
             href="/login"
-            className={`mt-6 w-full h-10 inline-flex items-center justify-center rounded-lg text-sm font-medium transition-colors ${
+            className={`mt-6 w-full h-9 inline-flex items-center justify-center rounded-xl text-sm font-medium transition-colors ${
               status === 'success'
                 ? 'bg-amber-400 text-zinc-950 hover:bg-amber-300'
                 : 'bg-white/5 text-zinc-200 hover:bg-white/10 hover:text-white'

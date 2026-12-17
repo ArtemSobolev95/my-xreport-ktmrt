@@ -149,12 +149,12 @@ const SelectPill = forwardRef<HTMLButtonElement, SelectPillProps>(function Selec
           onBlur?.();
         }}
         onKeyDown={handleKeyDown}
-        // текст + px-2.5 слева + место под шеврон справа + рамки
-        style={{ width: measureTextPx(shown, value ? 500 : 400) + 42 }}
-        className={`relative max-w-full truncate text-left cursor-pointer rounded-lg border pl-2.5 pr-7 py-0.5 text-sm leading-tight transition-colors focus:outline-none ${
+        // текст + px-2.5 слева + место под шеврон справа
+        style={{ width: measureTextPx(shown, value ? 500 : 400) + 40 }}
+        className={`relative max-w-full truncate text-left cursor-pointer rounded-lg pl-2.5 pr-7 py-0.5 text-sm leading-tight transition-colors focus:outline-none ${
           value
-            ? 'border-amber-400/40 bg-amber-400/10 font-medium text-amber-400 hover:bg-amber-400/15'
-            : 'border-white/10 bg-white/[0.06] text-zinc-400 hover:bg-white/10 hover:text-zinc-200'
+            ? 'bg-amber-400/10 font-medium text-amber-400 hover:bg-amber-400/15'
+            : 'bg-white/[0.06] text-zinc-400 hover:bg-white/10 hover:text-zinc-200'
         } ${open ? (value ? 'bg-amber-400/15' : 'bg-white/10 text-zinc-200') : ''}`}
       >
         {shown}
@@ -174,7 +174,7 @@ const SelectPill = forwardRef<HTMLButtonElement, SelectPillProps>(function Selec
             exit={{ opacity: 0 }}
             transition={{ duration: DURATION.fast, ease: EASE }}
             onMouseDown={e => e.preventDefault()}
-            className="absolute left-0 top-full mt-1 z-40 min-w-full w-max max-w-[min(28rem,80vw)] max-h-64 overflow-y-auto rounded-xl bg-zinc-900 border border-white/10 shadow-2xl p-1 origin-top"
+            className="absolute left-0 top-full mt-1 z-40 min-w-full w-max max-w-[min(28rem,80vw)] max-h-64 overflow-y-auto rounded-xl bg-zinc-900/90 backdrop-blur-md shadow-xl p-1 origin-top"
           >
             {items.map((opt, i) => {
               const isSelected = opt === value;
@@ -185,7 +185,7 @@ const SelectPill = forwardRef<HTMLButtonElement, SelectPillProps>(function Selec
                   aria-selected={isSelected}
                   onMouseEnter={() => setHighlight(i)}
                   onClick={() => choose(i)}
-                  className={`flex items-center gap-2 rounded-lg px-2 py-1 text-sm cursor-pointer ${
+                  className={`flex items-center gap-2 rounded-xl px-3 py-[6px] text-sm cursor-pointer ${
                     i === highlight ? 'bg-white/10' : ''
                   } ${opt ? (isSelected ? 'text-amber-400' : 'text-zinc-200') : 'text-zinc-500'}`}
                 >

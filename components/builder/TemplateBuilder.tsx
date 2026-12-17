@@ -76,11 +76,11 @@ const TOOL_ICON_CLASS = 'w-[18px] h-[18px]';
 // поле с быстрыми кнопками (старые шаблоны преобразуются при загрузке).
 // anim — анимация иконки при наведении (styles/globals.css, data-anim).
 const availableFields = [
-  { type: 'header' as FieldType, label: 'Заголовок', anim: 'hop', icon: <Heading className={TOOL_ICON_CLASS} strokeWidth={1.75} /> },
-  { type: 'text' as FieldType, label: 'Текст', anim: 'scribble', icon: <Type className={TOOL_ICON_CLASS} strokeWidth={1.75} /> },
-  { type: 'select' as FieldType, label: 'Список', anim: 'drop', icon: <List className={TOOL_ICON_CLASS} strokeWidth={1.75} /> },
-  { type: 'formula' as FieldType, label: 'Формула', anim: 'pop', icon: <Calculator className={TOOL_ICON_CLASS} strokeWidth={1.75} /> },
-  { type: 'conclusion' as FieldType, label: 'Заключение', anim: 'tilt', icon: <ClipboardCheck className={TOOL_ICON_CLASS} strokeWidth={1.75} /> },
+  { type: 'header' as FieldType, label: 'Заголовок', anim: 'hop', icon: <Heading className={TOOL_ICON_CLASS} /> },
+  { type: 'text' as FieldType, label: 'Текст', anim: 'scribble', icon: <Type className={TOOL_ICON_CLASS} /> },
+  { type: 'select' as FieldType, label: 'Список', anim: 'drop', icon: <List className={TOOL_ICON_CLASS} /> },
+  { type: 'formula' as FieldType, label: 'Формула', anim: 'pop', icon: <Calculator className={TOOL_ICON_CLASS} /> },
+  { type: 'conclusion' as FieldType, label: 'Заключение', anim: 'tilt', icon: <ClipboardCheck className={TOOL_ICON_CLASS} /> },
 ];
 
 // "1 фраза / 2 фразы / 5 фраз"
@@ -93,7 +93,7 @@ function pluralRu(n: number, forms: [string, string, string]) {
 }
 
 // Небольшие кнопки с иконкой и подписью (заметки: "Ссылка", "Изображение").
-const NOTES_ACTION_CLASS = 'inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-xs text-zinc-300 bg-white/5 hover:bg-white/10 hover:text-white transition-colors cursor-pointer';
+const NOTES_ACTION_CLASS = 'inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-xs text-zinc-300 bg-white/[0.06] hover:bg-white/10 hover:text-white transition-colors cursor-pointer';
 
 // Кнопки-иконки, которые видны только при наведении/фокусе на свою строку
 // (группа Tailwind "row") — вместо постоянных +/− у каждой строки.
@@ -153,7 +153,7 @@ function SortableOption({
         type="text"
         value={option}
         onChange={e => onChange(e.target.value)}
-        className="flex-1 min-w-0 bg-transparent border-0 rounded-md px-1 py-0.5 text-white placeholder:text-zinc-400 focus:outline-none focus:bg-white/5 transition-colors text-sm"
+        className="flex-1 min-w-0 bg-transparent border-0 rounded-lg px-1 py-0.5 text-white placeholder:text-zinc-400 focus:outline-none focus:bg-white/5 transition-colors text-sm"
         placeholder="Введите значение"
       />
 
@@ -460,7 +460,7 @@ function SortableQuickButtonGroup({
         >
           <ChevronRight size={16} />
         </button>
-        <span className="inline-flex items-center justify-center w-4 h-4 text-[10px] font-medium rounded bg-white/10 text-zinc-300 shrink-0">
+        <span className="inline-flex items-center justify-center w-5 h-5 text-xs font-medium rounded-lg bg-white/10 text-zinc-300 shrink-0">
           {index + 1}
         </span>
         <input
@@ -520,7 +520,7 @@ function SortableQuickButtonGroup({
                       addPhraseAfter(pIndex);
                     }
                   }}
-                  className="flex-1 min-w-0 bg-transparent border-0 rounded-lg px-2 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:bg-white/5 transition-colors"
+                  className="flex-1 min-w-0 h-8 bg-transparent border-0 rounded-xl px-3 text-sm text-white placeholder:text-zinc-500 hover:bg-white/5 focus:outline-none focus:bg-white/10 transition-colors"
                   placeholder="Фраза"
                 />
                 <button
@@ -538,7 +538,7 @@ function SortableQuickButtonGroup({
                     className={`text-zinc-400 hover:text-red-400 cursor-pointer shrink-0 ${ROW_ACTION_CLASS}`}
                     aria-label="Удалить фразу"
                   >
-                    <Minus className="w-4 h-4" />
+                    <X className="w-3.5 h-3.5" />
                   </button>
                 ) : (
                   <span className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -748,7 +748,7 @@ function SortableField({
     }`}>
       <div
         {...listeners}
-        className="w-6 h-6 flex items-center justify-center touch-none cursor-grab active:cursor-grabbing text-zinc-500 hover:text-white rounded-md hover:bg-white/10 transition-colors"
+        className="w-6 h-6 flex items-center justify-center touch-none cursor-grab active:cursor-grabbing text-zinc-500 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
         aria-label="Перетащить"
       >
         <DragDot />
@@ -764,7 +764,7 @@ function SortableField({
           aria-pressed={!!field.required}
           aria-label="Обязательное поле"
           title={field.required ? 'Обязательное поле — нажмите, чтобы снять' : 'Сделать поле обязательным'}
-          className={`w-6 h-6 flex items-center justify-center rounded-md hover:bg-white/10 transition-colors cursor-pointer ${
+          className={`w-6 h-6 flex items-center justify-center rounded-lg hover:bg-white/10 transition-colors cursor-pointer ${
             field.required ? 'text-amber-400' : 'text-zinc-500 hover:text-white'
           }`}
         >
@@ -777,7 +777,7 @@ function SortableField({
             e.stopPropagation();
             onDuplicate(field.id);
           }}
-          className="w-6 h-6 flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/10 rounded-md transition-colors cursor-pointer"
+          className="w-6 h-6 flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
           aria-label="Дублировать"
         >
           <Copy className="w-3.5 h-3.5" />
@@ -788,7 +788,7 @@ function SortableField({
           e.stopPropagation();
           onRemove(field.id);
         }}
-        className="w-6 h-6 flex items-center justify-center text-zinc-500 hover:text-red-400 hover:bg-white/10 rounded-md transition-colors cursor-pointer"
+        className="w-6 h-6 flex items-center justify-center text-zinc-500 hover:text-red-400 hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
         aria-label="Удалить"
       >
         <Trash2 size={15} />
@@ -825,7 +825,7 @@ function SortableField({
         style={style}
         {...attributes}
         onClick={() => onSelect(field.id)}
-        className={`group relative rounded-lg px-2 transition-colors ${
+        className={`group relative rounded-xl px-2 transition-colors ${
           field.type === 'header' ? 'mt-5 mb-1 py-1.5' : 'py-1'
         } ${
           isSelected ? 'bg-white/[0.05]' : 'hover:bg-white/[0.02]'
@@ -909,9 +909,8 @@ function SortableField({
                         </CollapseRow>
                       ))}
                     </AnimatePresence>
-                    <button onClick={handleAddOption} className="mt-1 inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-amber-400 transition-colors cursor-pointer">
-                      <Plus className="w-3.5 h-3.5" />
-                      Вариант
+                    <button onClick={handleAddOption} className="mt-1 h-7 -ml-2 px-2 inline-flex items-center rounded-lg text-xs text-zinc-500 hover:text-white hover:bg-white/10 transition-colors cursor-pointer">
+                      Добавить вариант
                     </button>
                   </div>
                 </SortableContext>
@@ -949,14 +948,14 @@ function SortableField({
               <div className="pt-1.5 pb-1">
                 <div className="rounded-xl bg-white/[0.03] border border-white/10 px-3 py-2">
                   <div>
-                      <div className="pb-1 text-[11px] text-zinc-500">Переменные и пример значений для предпросмотра</div>
+                      <div className="pb-1 text-xs text-zinc-500">Переменные и пример значений для предпросмотра</div>
                       <AnimatePresence initial={false}>
                         {(field.variables || []).map((v, i) => (
                           <CollapseRow key={variableIds[i] ?? i}>
                             <div className="group/row flex items-center gap-2 py-0.5 text-sm">
-                              <input type="text" value={v.name} onChange={e => updateVariableName(i, e.target.value)} className="w-10 text-center bg-white/5 rounded-md border-0 px-0 py-0.5 text-white focus:outline-none focus:bg-white/10 transition-colors" aria-label="Имя переменной" />
+                              <input type="text" value={v.name} onChange={e => updateVariableName(i, e.target.value)} className="w-10 text-center bg-white/5 rounded-lg border-0 px-0 py-0.5 text-white focus:outline-none focus:bg-white/10 transition-colors" aria-label="Имя переменной" />
                               <span className="text-zinc-500">=</span>
-                              <input type="text" value={v.value || ''} onChange={e => updateVariableValue(i, e.target.value)} className="w-14 text-center bg-transparent rounded-md border-0 px-0 py-0.5 text-zinc-300 focus:outline-none focus:bg-white/5 transition-colors" aria-label="Пример значения" />
+                              <input type="text" value={v.value || ''} onChange={e => updateVariableValue(i, e.target.value)} className="w-14 text-center bg-transparent rounded-lg border-0 px-0 py-0.5 text-zinc-300 focus:outline-none focus:bg-white/5 transition-colors" aria-label="Пример значения" />
                               <button onClick={() => removeVariable(i)} className={`text-zinc-500 hover:text-red-400 cursor-pointer ${ROW_ACTION_CLASS}`} aria-label="Удалить переменную">
                                 <Minus className="w-4 h-4" />
                               </button>
@@ -971,7 +970,7 @@ function SortableField({
                         </button>
                         <label className="inline-flex items-center gap-1.5 text-xs text-zinc-500">
                           Единица
-                          <input type="text" value={field.unit || ''} onChange={e => onUpdate(field.id, { unit: e.target.value })} placeholder="мм" className="w-14 bg-white/5 rounded-md border-0 px-1.5 py-0.5 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:bg-white/10 transition-colors" />
+                          <input type="text" value={field.unit || ''} onChange={e => onUpdate(field.id, { unit: e.target.value })} placeholder="мм" className="w-14 bg-white/5 rounded-lg border-0 px-1.5 py-0.5 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:bg-white/10 transition-colors" />
                         </label>
                       </div>
                   </div>
@@ -1447,7 +1446,7 @@ setSavedSnapshot(JSON.stringify({ title: record.title || "Новый шабло�
               onClick={goToList}
               aria-label="К списку шаблонов"
               data-anim="nudge-left"
-              className="h-8 -ml-2.5 px-2.5 shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-lg text-sm text-zinc-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+              className="h-8 -ml-2.5 px-2.5 shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-xl text-sm text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
               <span className="hidden sm:inline">Шаблоны</span>
@@ -1472,14 +1471,14 @@ setSavedSnapshot(JSON.stringify({ title: record.title || "Новый шабло�
                   onClick={() => setIsPublic(v => !v)}
                   aria-pressed={isPublic}
                   data-anim="spin-y"
-                  className={`h-8 px-3 shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                  className={`h-8 px-3 shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                     isPublic
-                      ? 'bg-amber-400/10 border-amber-400 text-amber-400'
-                      : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10 hover:text-white'
+                      ? 'bg-amber-400/10 text-amber-400'
+                      : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10 hover:text-white'
                   }`}
                   title={isPublic ? 'Виден всем пользователям. Нажмите, чтобы сделать личным' : 'Виден только вам. Нажмите, чтобы сделать публичным'}
                 >
-                  <Globe className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <Globe className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">{isPublic ? 'Публичный' : 'Личный'}</span>
                 </button>
               )}
@@ -1487,7 +1486,7 @@ setSavedSnapshot(JSON.stringify({ title: record.title || "Новый шабло�
                 onClick={goToFiller}
                 aria-label="Заполнить"
                 data-anim="nudge-right"
-                className="h-8 px-3 shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-lg text-sm text-zinc-300 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+                className="h-8 px-3 shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-xl text-sm text-zinc-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <span className="hidden sm:inline">Заполнить</span>
                 <ArrowRight className="w-4 h-4" />
@@ -1496,7 +1495,7 @@ setSavedSnapshot(JSON.stringify({ title: record.title || "Новый шабло�
                 onClick={handleSaveClick}
                 disabled={isSaving}
                 data-anim="drop"
-                className="h-8 px-3.5 shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-lg text-sm font-medium bg-amber-400 text-zinc-950 hover:bg-amber-300 disabled:opacity-50 transition-colors cursor-pointer"
+                className="h-8 px-3.5 shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-xl text-sm font-medium bg-amber-400 text-zinc-950 hover:bg-amber-300 disabled:opacity-50 transition-colors cursor-pointer"
               >
                 <Save className="w-4 h-4" />
                 {isOwner ? 'Сохранить' : <><span className="sm:hidden">Копия</span><span className="hidden sm:inline">Сохранить копию</span></>}
@@ -1533,7 +1532,7 @@ setSavedSnapshot(JSON.stringify({ title: record.title || "Новый шабло�
               aria-label="Быстрые кнопки и заметки"
               className={`${DOCK_BUTTON_CLASS} lg:hidden ${mobilePanelOpen ? 'text-amber-400 bg-amber-400/10' : 'text-zinc-400 hover:text-white hover:bg-white/10'}`}
             >
-              <PanelBottomOpen className={TOOL_ICON_CLASS} strokeWidth={1.75} />
+              <PanelBottomOpen className={TOOL_ICON_CLASS} />
             </button>
           </div>
         </aside>
@@ -1541,7 +1540,7 @@ setSavedSnapshot(JSON.stringify({ title: record.title || "Новый шабло�
         <main className="flex-1 min-w-0">
           {!isOwner && (
             <div className="mb-5 px-3 py-2 flex items-center gap-2 rounded-xl bg-white/5 border border-white/10 text-xs text-zinc-400">
-              <Globe className="w-4 h-4 shrink-0 text-zinc-500" strokeWidth={1.75} />
+              <Globe className="w-4 h-4 shrink-0 text-zinc-500" />
               Публичный шаблон другого автора — изменения можно сохранить только как новый шаблон в вашем списке.
             </div>
           )}
@@ -1607,7 +1606,7 @@ setSavedSnapshot(JSON.stringify({ title: record.title || "Новый шабло�
               <button
                 onClick={() => setMobilePanelOpen(false)}
                 aria-label="Закрыть панель"
-                className="w-8 h-8 flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                className="w-8 h-8 flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1628,7 +1627,7 @@ setSavedSnapshot(JSON.stringify({ title: record.title || "Новый шабло�
       <button
         onClick={addQuickButtonGroup}
         disabled={limitReached}
-        className="shrink-0 h-8 px-3 inline-flex items-center gap-1.5 rounded-lg text-sm text-zinc-300 bg-white/5 hover:bg-white/10 hover:text-white disabled:opacity-40 disabled:hover:bg-white/5 disabled:hover:text-zinc-300 disabled:cursor-not-allowed cursor-pointer transition-colors"
+        className="shrink-0 h-8 px-3 inline-flex items-center gap-1.5 rounded-xl text-sm text-zinc-300 bg-white/[0.06] hover:bg-white/10 hover:text-white disabled:opacity-40 disabled:hover:bg-white/5 disabled:hover:text-zinc-300 disabled:cursor-not-allowed cursor-pointer transition-colors"
       >
         <Plus className="w-4 h-4" />
         Группа
@@ -1751,28 +1750,24 @@ setSavedSnapshot(JSON.stringify({ title: record.title || "Новый шабло�
         }}
       >
         <ModalHeader title="Добавить ссылку" onClose={() => setShowAddLinkModal(false)} />
-        <ModalBody className="space-y-4">
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1.5">Название</label>
-            <input
-              type="text"
-              autoFocus
-              value={tempLinkText}
-              onChange={e => setTempLinkText(e.target.value)}
-              className={MODAL_INPUT_CLASS}
-              placeholder="Например, «Классификация Bosniak»"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1.5">URL</label>
-            <input
-              type="text"
-              value={tempLinkUrl}
-              onChange={e => setTempLinkUrl(e.target.value)}
-              className={MODAL_INPUT_CLASS}
-              placeholder="https://"
-            />
-          </div>
+        <ModalBody className="space-y-2">
+          <input
+            type="text"
+            autoFocus
+            aria-label="Название"
+            value={tempLinkText}
+            onChange={e => setTempLinkText(e.target.value)}
+            className={MODAL_INPUT_CLASS}
+            placeholder="Название"
+          />
+          <input
+            type="text"
+            aria-label="Ссылка"
+            value={tempLinkUrl}
+            onChange={e => setTempLinkUrl(e.target.value)}
+            className={MODAL_INPUT_CLASS}
+            placeholder="https://"
+          />
         </ModalBody>
         <ModalFooter>
           <ModalButton onClick={() => setShowAddLinkModal(false)}>Отмена</ModalButton>

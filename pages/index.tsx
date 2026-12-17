@@ -269,8 +269,8 @@ function HomePage() {
 
       <div className="max-w-6xl mx-auto pt-8 px-4 sm:px-6 pb-32">
         <div className="flex items-center gap-3">
-          <label className="flex-1 min-w-0 h-9 px-3 flex items-center gap-2 rounded-xl bg-zinc-900/75 border border-white/10 focus-within:border-white/20 transition-colors cursor-text">
-            <Search className="w-4 h-4 shrink-0 text-zinc-500" strokeWidth={1.75} />
+          <label className="flex-1 min-w-0 h-9 px-3 flex items-center gap-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.08] focus-within:bg-white/10 transition-colors cursor-text">
+            <Search className="w-4 h-4 shrink-0 text-zinc-500" />
             <input
               ref={searchRef}
               type="text"
@@ -287,7 +287,7 @@ function HomePage() {
                 type="button"
                 tabIndex={-1}
                 onClick={() => { setSearchTerm(''); searchRef.current?.focus(); }}
-                className="shrink-0 h-5 px-1.5 inline-flex items-center rounded-md bg-white/5 border border-white/10 text-[10px] font-medium text-zinc-400 hover:text-white cursor-pointer"
+                className="shrink-0 h-5 px-1.5 inline-flex items-center rounded-lg bg-white/[0.06] text-xs font-medium text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               >
                 Esc
               </button>
@@ -299,7 +299,7 @@ function HomePage() {
             href="/builder"
             tabIndex={-1}
             data-anim="turn90"
-            className="h-9 px-3.5 shrink-0 inline-flex items-center gap-1.5 rounded-lg text-sm font-medium bg-amber-400 text-zinc-950 hover:bg-amber-300 transition-colors cursor-pointer"
+            className="h-9 px-3.5 shrink-0 inline-flex items-center gap-1.5 rounded-xl text-sm font-medium bg-amber-400 text-zinc-950 hover:bg-amber-300 transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" strokeWidth={2} />
             <span className="sm:hidden">Новый</span>
@@ -309,7 +309,7 @@ function HomePage() {
 
         {/* Подсказка по клавишам — чтобы о них можно было узнать. На
             сенсорных экранах клавиатуры нет — там только отступ. */}
-        <div className="mt-2 mb-5 px-1 flex pointer-coarse:*:hidden flex-wrap gap-x-4 gap-y-1 text-[11px] text-zinc-600">
+        <div className="mt-2 mb-5 px-1 flex pointer-coarse:*:hidden flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-600">
           <span><Kbd>←</Kbd><Kbd>↑</Kbd><Kbd>↓</Kbd><Kbd>→</Kbd> выбор</span>
           <span><Kbd>Enter</Kbd> заполнить</span>
           <span><Kbd>Shift</Kbd>+<Kbd>Enter</Kbd> редактировать</span>
@@ -350,17 +350,17 @@ function HomePage() {
                       onClick={() => openFiller(t)}
                       title={t.title}
                       className={`group relative flex flex-col justify-center h-14 pl-3 pr-1.5 rounded-xl border cursor-pointer transition-colors duration-100 ${
-                        isSelected ? 'bg-white/[0.07] border-amber-400/40' : 'bg-zinc-900/60 border-white/[0.07]'
+                        isSelected ? 'bg-white/[0.07] border-white/15' : 'bg-zinc-900/60 border-white/[0.07]'
                       } ${menuFor === item.key ? 'z-30' : ''}`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <FileText data-anim-icon className={`w-4 h-4 shrink-0 ${isSelected ? 'text-amber-400' : 'text-zinc-600'}`} strokeWidth={1.75} />
+                        <FileText data-anim-icon className={`w-4 h-4 shrink-0 ${isSelected ? 'text-zinc-300' : 'text-zinc-600'}`} />
                         <span className={`flex-1 min-w-0 text-sm leading-snug line-clamp-2 break-words ${isSelected ? 'text-white' : 'text-zinc-200'}`}>
                           {t.title}
                         </span>
                         {mine && t.isPublic && (
                           <span className="shrink-0 text-zinc-500" title="Публичный — виден всем пользователям">
-                            <Globe className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            <Globe className="w-3.5 h-3.5" />
                           </span>
                         )}
 
@@ -377,7 +377,7 @@ function HomePage() {
                             data-anim={mine ? 'scribble' : 'shift'}
                             data-tip={mine ? 'Редактировать (Shift+Enter)' : 'Создать копию (Shift+Enter)'}
                           >
-                            {mine ? <Pencil className="w-4 h-4" strokeWidth={1.75} /> : <Copy className="w-4 h-4" strokeWidth={1.75} />}
+                            {mine ? <Pencil className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                           </Link>
                           {mine && (
                             <div className="relative" data-row-menu>
@@ -390,7 +390,7 @@ function HomePage() {
                                 data-anim="pop"
                                 className={`${ICON_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10 ${menuFor === item.key ? 'bg-white/10 text-white' : ''}`}
                               >
-                                <MoreHorizontal className="w-4 h-4" strokeWidth={1.75} />
+                                <MoreHorizontal className="w-4 h-4" />
                               </button>
                               <AnimatePresence>
                                 {menuFor === item.key && (
@@ -399,24 +399,24 @@ function HomePage() {
                                     animate={{ opacity: 1, y: 0, scale: 1 }}
                                     exit={{ opacity: 0, y: -4, scale: 0.98 }}
                                     transition={{ duration: 0.12 }}
-                                    className="absolute right-0 top-full mt-1 z-40 w-52 rounded-xl bg-zinc-900 border border-white/10 shadow-2xl p-1 origin-top-right"
+                                    className="absolute right-0 top-full mt-1 z-40 w-52 rounded-xl bg-zinc-900/90 backdrop-blur-md shadow-xl p-1 origin-top-right"
                                   >
                                     <button
                                       type="button"
                                       onClick={() => { setMenuFor(null); togglePublic(t); }}
                                       data-anim="spin-y"
-                                      className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-zinc-200 hover:bg-white/10 cursor-pointer"
+                                      className="w-full flex items-center gap-2 rounded-xl px-3 py-[6px] text-sm text-zinc-200 hover:bg-white/10 transition-colors cursor-pointer"
                                     >
-                                      <Globe className="w-4 h-4 text-zinc-400" strokeWidth={1.75} />
+                                      <Globe className="w-4 h-4 text-zinc-400" />
                                       {t.isPublic ? 'Сделать личным' : 'Сделать публичным'}
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => { setMenuFor(null); deleteTemplate(t.id, t.title); }}
                                       data-anim="wiggle"
-                                      className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-red-400 hover:bg-red-400/10 cursor-pointer"
+                                      className="w-full flex items-center gap-2 rounded-xl px-3 py-[6px] text-sm text-red-400 hover:bg-red-400/10 transition-colors cursor-pointer"
                                     >
-                                      <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                                      <Trash2 className="w-4 h-4" />
                                       Удалить
                                     </button>
                                   </motion.div>
@@ -437,7 +437,7 @@ function HomePage() {
             {items.length === 0 && (
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.1, duration: 0.2 }}>
                 <EmptyState
-                  icon={searchTerm ? <Search className="w-5 h-5" strokeWidth={1.75} /> : <FileText className="w-5 h-5" strokeWidth={1.75} />}
+                  icon={searchTerm ? <Search className="w-5 h-5" /> : <FileText className="w-5 h-5" />}
                   title={searchTerm ? 'Ничего не найдено' : 'Пока нет ни одного шаблона'}
                   text={searchTerm
                     ? `Нет шаблонов, содержащих «${searchTerm}». Esc — очистить поиск.`
@@ -463,11 +463,11 @@ const GROUP_TITLES: Record<GridItem['group'], string> = {
 };
 
 // Иконки 16px в квадратах 32px.
-const ICON_BUTTON_CLASS = 'tooltip tooltip-top w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer focus:outline-none';
+const ICON_BUTTON_CLASS = 'tooltip tooltip-top w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-xl transition-colors cursor-pointer focus:outline-none';
 
 function Kbd({ children }: { children: React.ReactNode }) {
   return (
-    <kbd className="mx-0.5 h-4 min-w-4 px-1 inline-flex items-center justify-center rounded bg-white/5 border border-white/10 font-sans text-[10px] text-zinc-500">
+    <kbd className="mx-0.5 h-5 min-w-5 px-1 inline-flex items-center justify-center rounded-lg bg-white/[0.06] font-sans text-xs text-zinc-500">
       {children}
     </kbd>
   );
@@ -480,8 +480,8 @@ function ListSkeleton() {
       {[62, 48, 71, 40, 55, 66, 52, 44].map((w, i) => (
         <div key={i} className="h-14 px-3 flex flex-col justify-center rounded-xl border border-white/[0.05] bg-zinc-900/40">
           <div className="flex items-center gap-2">
-            <div className="w-4 h-4 rounded bg-white/5 animate-pulse" />
-            <div className="h-3 rounded bg-white/5 animate-pulse" style={{ width: `${w}%` }} />
+            <div className="w-4 h-4 rounded-md bg-white/5 animate-pulse" />
+            <div className="h-3 rounded-md bg-white/5 animate-pulse" style={{ width: `${w}%` }} />
           </div>
         </div>
       ))}
@@ -500,7 +500,7 @@ const groupLabel = (key: string, children: React.ReactNode, className = '') => (
     animate={{ opacity: 1, transition: { delay: 0.16, duration: 0.15 } }}
     exit={{ opacity: 0, transition: { duration: 0.08 } }}
     transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
-    className={`col-span-full px-1 pb-0.5 text-[11px] font-medium uppercase tracking-wider text-zinc-500 ${className}`}
+    className={`col-span-full px-1 pb-0.5 text-xs font-medium text-zinc-500 ${className}`}
   >
     {children}
   </motion.div>

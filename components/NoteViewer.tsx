@@ -184,8 +184,8 @@ export default function NoteViewer({
   );
 }
 
-const HEADER_BUTTON = 'shrink-0 w-7 h-7 flex items-center justify-center rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer';
-const TOOL_BUTTON = 'w-7 h-7 flex items-center justify-center rounded-md text-zinc-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-default';
+const HEADER_BUTTON = 'shrink-0 w-7 h-7 flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer';
+const TOOL_BUTTON = 'w-7 h-7 flex items-center justify-center rounded-lg text-zinc-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-default';
 
 function ZoomBar({ label, onOut, onIn, onFit, canOut, canIn }: {
   label: string; onOut: () => void; onIn: () => void; onFit: () => void; canOut: boolean; canIn: boolean;
@@ -193,7 +193,7 @@ function ZoomBar({ label, onOut, onIn, onFit, canOut, canIn }: {
   return (
     <div className="absolute right-2 bottom-2 flex items-center gap-0.5 rounded-lg bg-zinc-950/80 border border-white/10 p-0.5 backdrop-blur">
       <button type="button" onClick={onOut} disabled={!canOut} aria-label="Уменьшить" className={TOOL_BUTTON}><Minus className="w-4 h-4" /></button>
-      <button type="button" onClick={onFit} aria-label="Вписать" title="Вписать" className="h-7 min-w-12 px-1.5 rounded-md text-xs tabular-nums text-zinc-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer inline-flex items-center justify-center gap-1">
+      <button type="button" onClick={onFit} aria-label="Вписать" title="Вписать" className="h-7 min-w-12 px-1.5 rounded-lg text-xs tabular-nums text-zinc-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer inline-flex items-center justify-center gap-1">
         {label}
         <Maximize2 className="w-3 h-3" />
       </button>

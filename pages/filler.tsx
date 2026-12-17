@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useRouter } from 'next/router';
 import pb from '../lib/pocketbase';
 pb.autoCancellation(false);
-import { Copy, Download, ChevronDown, ChevronRight, Settings, Search, Trash2, Home, BookmarkIcon, RotateCcw, XCircle, Paperclip, Plus, Minus, Pencil, Link as LinkIcon, ExternalLink, Sparkles, SpellCheck, X, Loader2, Check, MoreHorizontal, ChevronsDownUp, Image as ImageIcon } from 'lucide-react';
+import { Copy, Download, ChevronDown, ChevronRight, Settings, Search, Trash2, Home, BookmarkIcon, RotateCcw, XCircle, Paperclip, Plus, Pencil, ExternalLink, Sparkles, SpellCheck, X, Loader2, Check, MoreHorizontal, ChevronsDownUp, Image as ImageIcon } from 'lucide-react';
 import type { BuilderField, QuickButtonGroup, Template } from '../types/builder';
 import withAuth from '../components/withAuth';
 import UserHeader from '../components/UserHeader';
@@ -28,8 +28,8 @@ import { recordTemplateUse } from '../lib/templateUsage';
 import NoteViewer, { isImageUrl } from '../components/NoteViewer';
 import AbbreviationEditor, { type AbbreviationDraft } from '../components/AbbreviationEditor';
 import { parseVariants } from '../lib/abbreviationVariants';
-import AnimatedModal, { ModalBody, ModalButton, ModalFooter, ModalHeader, MODAL_INPUT_CLASS } from '../components/AnimatedModal';
-import { DURATION, EASE, FADE, COLLAPSE } from '../lib/motion';
+import AnimatedModal, { ModalBody, ModalButton, ModalFooter, ModalHeader, MODAL_INPUT_CLASS, LIST_PANEL_CLASS, listRowClass, ADD_ROW_CLASS, ROW_ACTION_CLASS, chipClass, POPOVER_CLASS } from '../components/AnimatedModal';
+import { DURATION, EASE, FADE, COLLAPSE, PANEL_SWAP } from '../lib/motion';
 import { randomId } from '../lib/randomId';
 import { copyText } from '../lib/clipboard';
 import {
@@ -45,9 +45,6 @@ const SECOND_OPINION_SIDES: { value: SecondOpinionSide; label: string }[] = [
   { value: 'both', label: 'С обеих сторон' },
 ];
 // Кнопка-«чип» выбора в окнах «Сравнение» / «Второе мнение».
-const CHIP_CLASS = 'h-8 px-3 inline-flex items-center rounded-lg border text-xs font-medium transition-colors cursor-pointer';
-const CHIP_ACTIVE_CLASS = 'bg-amber-400/10 border-amber-400 text-amber-400';
-const CHIP_IDLE_CLASS = 'bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10 hover:text-white';
 
 // ====================== МОДУЛЬ РЕЙТИНГА ======================
 
@@ -90,7 +87,7 @@ const RatingField = ({
               onKeyDown={onKeyDown}
               tabIndex={disabled ? -1 : 0}
               data-custom-focus
-              className={`w-6 h-6 flex items-center justify-center text-xs font-medium rounded-md transition-all border cursor-pointer
+              className={`w-6 h-6 flex items-center justify-center text-xs font-medium rounded-lg transition-all border cursor-pointer
                 focus:outline-none focus-visible:border-amber-400 focus-visible:ring-2 focus-visible:ring-amber-400/40
                 ${isActive
                   ? 'bg-amber-400/10 border-amber-400 text-amber-400'
@@ -121,7 +118,7 @@ const STATE_AFTER_FIELD_ID = '__state_after__';
 // Ключ localStorage: попап «Находки» над «Заключением» свёрнут.
 const STATE_AFTER_FIELD: BuilderField = { id: STATE_AFTER_FIELD_ID, type: 'text', label: 'Примечание' };
 // Отступы и шрифт поля «Примечания» — общие у textarea и слоя ИИ-подсказки.
-const STATE_AFTER_TEXT_CLASS = 'px-3.5 py-2.5 text-sm';
+const STATE_AFTER_TEXT_CLASS = 'px-3 py-1.5 text-sm leading-5';
 
 // Пауза в наборе, после которой поле проверяется ИИ (опечатки, согласование):
 // ~1 с — правка появляется быстро; совсем короткая всплывала бы в каждой
@@ -131,9 +128,9 @@ const CORRECTION_IDLE_MS = 1000;
 // Раскладка страницы (док слева, строки по центру) — lib/pageLayout.ts;
 // справа — панель быстрых кнопок шириной w-72 (на мобильном — всплывающая
 // над нижним доком).
-const TOPBAR_BUTTON_CLASS = 'h-8 px-3 shrink-0 whitespace-nowrap inline-flex items-center text-xs font-medium rounded-lg border transition-colors cursor-pointer';
-const TOPBAR_BUTTON_ACTIVE_CLASS = 'bg-amber-400/10 border-amber-400 text-amber-400';
-const TOPBAR_BUTTON_IDLE_CLASS = 'bg-white/5 border-white/10 text-white hover:bg-white/10 hover:border-white/20';
+const TOPBAR_BUTTON_CLASS = 'h-8 px-3 shrink-0 whitespace-nowrap inline-flex items-center text-xs font-medium rounded-xl transition-colors cursor-pointer';
+const TOPBAR_BUTTON_ACTIVE_CLASS = 'bg-amber-400/10 text-amber-400';
+const TOPBAR_BUTTON_IDLE_CLASS = 'bg-white/[0.06] text-white hover:bg-white/10';
 // Шрифт и отступы содержимого строки. Общие у textarea и её прозрачного
 // зеркала (data-ghost-overlay) — иначе разойдутся переносы строк, и «]» с
 // ИИ-подсказкой встанут не туда.
@@ -224,7 +221,7 @@ function ghostOptionIndices(g: { ghost: string; options?: { text: string }[] }, 
 function GhostOptionsBadge({ nth, count }: { nth: number; count: number }) {
   if (count < 2) return null;
   return (
-    <span className="ml-2 inline-block whitespace-nowrap rounded bg-white/5 px-1.5 align-middle text-[11px] leading-4 font-medium tabular-nums text-zinc-500">
+    <span className="ml-2 inline-block whitespace-nowrap rounded-md bg-white/5 px-1.5 align-middle text-xs leading-4 font-medium tabular-nums text-zinc-500">
       {nth}/{count} ↑↓
     </span>
   );
@@ -3621,17 +3618,17 @@ for (const f of visibleFields) {
         onMouseDown={(e) => e.preventDefault()}
       >
         {/* Шапка: что это, идёт ли проверка, действия над всем сразу. */}
-        <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-zinc-900 px-3 pt-2 pb-1.5 text-[11px] text-zinc-500">
+        <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-zinc-900 px-3 pt-2 pb-1.5 text-xs text-zinc-500">
           <SpellCheck className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
           <span className="flex-1">Проверка</span>
           {reviewLoading && <Loader2 className="w-3 h-3 animate-spin text-amber-400" aria-label="Проверяется" />}
           {pendingCorrections.length > 1 && (
-            <button type="button" tabIndex={-1} onClick={applyAllCorrections} className="rounded px-1 text-amber-400 hover:text-amber-300 hover:bg-white/5 cursor-pointer">
+            <button type="button" tabIndex={-1} onClick={applyAllCorrections} className="rounded-md px-1 text-amber-400 hover:text-amber-300 hover:bg-white/10 cursor-pointer">
               Исправить всё
             </button>
           )}
           {(pendingCorrections.length > 0 || reviewIssues.length > 0) && (
-            <button type="button" tabIndex={-1} onClick={dismissAllReview} title="Скрыть всё" aria-label="Скрыть всё" className="w-5 h-5 flex items-center justify-center rounded text-zinc-500 hover:text-white hover:bg-white/10 cursor-pointer">
+            <button type="button" tabIndex={-1} onClick={dismissAllReview} title="Скрыть всё" aria-label="Скрыть всё" className="w-5 h-5 flex items-center justify-center rounded-md text-zinc-500 hover:text-white hover:bg-white/10 cursor-pointer">
               <X className="w-3.5 h-3.5" />
             </button>
           )}
@@ -3644,7 +3641,7 @@ for (const f of visibleFields) {
               const target = template?.fields.find(f => f.id === issue.field);
               const kind = REVIEW_ISSUE_KINDS[issue.kind];
               return (
-                <li key={issue.text} className="group/issue flex items-start gap-1 rounded-lg px-1.5 py-1 hover:bg-white/[0.04]">
+                <li key={issue.text} className="group/issue flex items-start gap-1 rounded-xl px-1.5 py-1 hover:bg-white/[0.04]">
                   <button
                     type="button"
                     tabIndex={-1}
@@ -3653,11 +3650,11 @@ for (const f of visibleFields) {
                     className={`flex-1 min-w-0 text-left ${target ? 'cursor-pointer' : 'cursor-default'}`}
                   >
                     {kind && (
-                      <span className={`mr-1.5 inline-block rounded px-1 py-px text-[10px] font-medium align-[1px] ${kind.className}`}>{kind.label}</span>
+                      <span className={`mr-1.5 inline-block rounded-md px-1 py-px text-xs font-medium align-[1px] ${kind.className}`}>{kind.label}</span>
                     )}
                     <span className="text-zinc-200 break-words">{issue.text}</span>
                   </button>
-                  <button type="button" tabIndex={-1} onClick={() => dismissIssue(issue.text)} title="Пропустить" aria-label="Пропустить" className="w-5 h-5 shrink-0 flex items-center justify-center rounded text-zinc-600 opacity-0 group-hover/issue:opacity-100 hover:text-white hover:bg-white/10 cursor-pointer">
+                  <button type="button" tabIndex={-1} onClick={() => dismissIssue(issue.text)} title="Пропустить" aria-label="Пропустить" className="w-5 h-5 shrink-0 flex items-center justify-center rounded-md text-zinc-600 opacity-0 group-hover/issue:opacity-100 hover:text-white hover:bg-white/10 cursor-pointer">
                     <X className="w-3 h-3" />
                   </button>
                 </li>
@@ -3672,7 +3669,7 @@ for (const f of visibleFields) {
             {pendingCorrections.map((c) => {
               const isActive = c.fieldId === activeFieldId;
               return (
-                <li key={c.fieldId} className={`group/fix flex items-start gap-1 rounded-lg px-1.5 py-1 ${isActive ? 'bg-white/[0.06]' : 'hover:bg-white/[0.04]'}`}>
+                <li key={c.fieldId} className={`group/fix flex items-start gap-1 rounded-xl px-1.5 py-1 ${isActive ? 'bg-white/[0.06]' : 'hover:bg-white/[0.04]'}`}>
                   <button
                     type="button"
                     tabIndex={-1}
@@ -3680,7 +3677,7 @@ for (const f of visibleFields) {
                     title={`Перейти: ${c.label}`}
                     className="flex-1 min-w-0 text-left cursor-pointer"
                   >
-                    <span className="block truncate text-[10px] text-zinc-500">{c.label}</span>
+                    <span className="block truncate text-xs text-zinc-500">{c.label}</span>
                     {changePairs(c.original, c.corrected).map((pair, i) => (
                       <span key={i} className="mr-2 inline-block break-words">
                         {pair.from && <span className="text-zinc-500 line-through decoration-red-400/70">{pair.from}</span>}
@@ -3695,7 +3692,7 @@ for (const f of visibleFields) {
                     onClick={() => dismissCorrection(c.fieldId)}
                     title={isActive ? 'Не исправлять (Esc)' : 'Не исправлять'}
                     aria-label="Не исправлять"
-                    className={`w-5 h-5 shrink-0 flex items-center justify-center rounded text-zinc-600 hover:text-white hover:bg-white/10 cursor-pointer ${isActive ? '' : 'opacity-0 group-hover/fix:opacity-100'}`}
+                    className={`w-5 h-5 shrink-0 flex items-center justify-center rounded-md text-zinc-600 hover:text-white hover:bg-white/10 cursor-pointer ${isActive ? '' : 'opacity-0 group-hover/fix:opacity-100'}`}
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -3705,7 +3702,7 @@ for (const f of visibleFields) {
                     onClick={() => applyCorrection(c.fieldId)}
                     title={isActive ? 'Исправить (Alt+Enter)' : 'Исправить'}
                     aria-label="Исправить"
-                    className="w-5 h-5 shrink-0 flex items-center justify-center rounded text-amber-400 hover:text-zinc-950 hover:bg-amber-400 cursor-pointer"
+                    className="w-5 h-5 shrink-0 flex items-center justify-center rounded-md text-amber-400 hover:text-zinc-950 hover:bg-amber-400 cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5" />
                   </button>
@@ -3716,7 +3713,7 @@ for (const f of visibleFields) {
         )}
 
         {reviewLoading && pendingCorrections.length === 0 && reviewIssues.length === 0 && (
-          <div className="px-3 pb-2 text-[11px] text-zinc-500">Проверяю протокол…</div>
+          <div className="px-3 pb-2 text-xs text-zinc-500">Проверяю протокол…</div>
         )}
       </div>
   );
@@ -3772,7 +3769,7 @@ for (const f of visibleFields) {
               aria-label="Второе мнение (Alt+O)"
             >
               Второе мнение
-              <span className="hidden lg:inline ml-1.5 text-[10px] font-normal text-zinc-500">Alt+O</span>
+              <span className="hidden lg:inline ml-1.5 text-xs font-normal text-zinc-500">Alt+O</span>
             </button>
             <button
               tabIndex={-1}
@@ -3781,7 +3778,7 @@ for (const f of visibleFields) {
               aria-label="Сравнение (Alt+C)"
             >
               Сравнение
-              <span className="hidden lg:inline ml-1.5 text-[10px] font-normal text-zinc-500">Alt+C</span>
+              <span className="hidden lg:inline ml-1.5 text-xs font-normal text-zinc-500">Alt+C</span>
             </button>
             <button
               tabIndex={-1}
@@ -3790,7 +3787,7 @@ for (const f of visibleFields) {
               aria-label="Примечание (Alt+P)"
             >
               Примечание
-              <span className="hidden lg:inline ml-1.5 text-[10px] font-normal text-zinc-500">Alt+P</span>
+              <span className="hidden lg:inline ml-1.5 text-xs font-normal text-zinc-500">Alt+P</span>
             </button>
             {/* Видна всегда; без заметок — приглушена, окно подскажет, где их
                 добавить. */}
@@ -3801,7 +3798,7 @@ for (const f of visibleFields) {
             >
               <Paperclip className="w-3.5 h-3.5" />
               Заметки
-              {notesLinks.length > 0 && <span className="text-[10px] font-normal text-zinc-500">{notesLinks.length}</span>}
+              {notesLinks.length > 0 && <span className="text-xs font-normal text-zinc-500">{notesLinks.length}</span>}
             </button>
             <button
               type="button"
@@ -3810,7 +3807,7 @@ for (const f of visibleFields) {
               tabIndex={-1}
               onMouseDown={(e) => e.preventDefault()}
               onClick={toggleLabelsUppercase}
-              className="ml-auto shrink-0 inline-flex items-center gap-2 h-8 px-2 rounded-lg text-xs text-zinc-400 hover:text-white transition-colors cursor-pointer"
+              className="ml-auto shrink-0 inline-flex items-center gap-2 h-8 px-2 rounded-xl text-xs text-zinc-400 hover:text-white transition-colors cursor-pointer"
               title="Названия полей заглавными буквами"
             >
               <span className={`relative w-7 h-4 rounded-full transition-colors ${labelsUppercase ? 'bg-amber-400' : 'bg-white/15'}`}>
@@ -3863,16 +3860,16 @@ for (const f of visibleFields) {
         {/* На мобильном вместо дока — нижняя панель (MobileBottomBar ниже). */}
         <aside className="hidden lg:block w-12 shrink-0">
           <div className={DOCK_PANEL_CLASS}>
-            <button onClick={copyToClipboard} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-amber-400 hover:text-amber-300 hover:bg-amber-400/10`} data-anim="shift" data-tip="Скопировать (Ctrl+Shift+C)"><Copy className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
-            <button onClick={() => runReview(true)} onMouseDown={(e) => e.preventDefault()} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="tilt" data-tip="Проверить протокол (Alt+K)"><SpellCheck className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
-            <button onClick={downloadTxt} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="drop" data-tip="Сохранить"><Download className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={copyToClipboard} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-amber-400 hover:text-amber-300 hover:bg-amber-400/10`} data-anim="shift" data-tip="Скопировать (Ctrl+Shift+C)"><Copy className="w-[18px] h-[18px]" /></button>
+            <button onClick={() => runReview(true)} onMouseDown={(e) => e.preventDefault()} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="tilt" data-tip="Проверить протокол (Alt+K)"><SpellCheck className="w-[18px] h-[18px]" /></button>
+            <button onClick={downloadTxt} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="drop" data-tip="Сохранить"><Download className="w-[18px] h-[18px]" /></button>
             <div className={DOCK_SEPARATOR_CLASS} aria-hidden="true" />
-            <button onClick={resetToDefault} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-red-400 hover:bg-white/10`} data-anim="spin-back" data-tip="Сбросить протокол (Ctrl+Shift+R)"><RotateCcw className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
-            <button onClick={() => setShowAbbrModal(true)} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="turn" data-tip="Автокоррекции"><Settings className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
-            <button onClick={openPhraseMemory} onMouseDown={(e) => e.preventDefault()} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="pop" data-tip="Выученные фразы поля"><Sparkles className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={resetToDefault} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-red-400 hover:bg-white/10`} data-anim="spin-back" data-tip="Сбросить протокол (Ctrl+Shift+R)"><RotateCcw className="w-[18px] h-[18px]" /></button>
+            <button onClick={() => setShowAbbrModal(true)} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="turn" data-tip="Автокоррекции"><Settings className="w-[18px] h-[18px]" /></button>
+            <button onClick={openPhraseMemory} onMouseDown={(e) => e.preventDefault()} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="pop" data-tip="Выученные фразы поля"><Sparkles className="w-[18px] h-[18px]" /></button>
             <div className={DOCK_SEPARATOR_CLASS} aria-hidden="true" />
-            <button onClick={goToTemplateEditor} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="scribble" data-tip="Редактировать шаблон (Ctrl+Shift+E)"><Pencil className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
-            <button onClick={goToTemplateList} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="hop" data-tip="К списку шаблонов (Ctrl+Shift+H)"><Home className="w-[18px] h-[18px]" strokeWidth={1.75} /></button>
+            <button onClick={goToTemplateEditor} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="scribble" data-tip="Редактировать шаблон (Ctrl+Shift+E)"><Pencil className="w-[18px] h-[18px]" /></button>
+            <button onClick={goToTemplateList} tabIndex={-1} className={`${DOCK_BUTTON_CLASS} text-zinc-400 hover:text-white hover:bg-white/10`} data-anim="hop" data-tip="К списку шаблонов (Ctrl+Shift+H)"><Home className="w-[18px] h-[18px]" /></button>
           </div>
         </aside>
 
@@ -3883,7 +3880,7 @@ for (const f of visibleFields) {
               key="variants"
               {...FADE}
               // Выше модальных окон (z-[999]): сокращения работают и в окне «Примечание».
-              className="fixed z-[1000] bg-zinc-900/90 backdrop-blur-md rounded-xl shadow-xl py-1 w-fit min-w-[160px] max-w-[420px]"
+              className={`fixed z-[1000] ${POPOVER_CLASS} w-fit min-w-[160px] max-w-[420px]`}
               style={{
                 top: variantSelector.position.top,
                 left: variantSelector.position.left,
@@ -3958,7 +3955,7 @@ for (const f of visibleFields) {
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={line.edit}
                       aria-label={`Изменить: ${line.title}`}
-                      className="w-6 h-6 flex items-center justify-center rounded-md text-zinc-500 hover:text-white hover:bg-white/10 cursor-pointer"
+                      className="w-6 h-6 flex items-center justify-center rounded-lg text-zinc-500 hover:text-white hover:bg-white/10 cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
@@ -3968,7 +3965,7 @@ for (const f of visibleFields) {
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={line.remove}
                       aria-label={`Убрать: ${line.title}`}
-                      className="w-6 h-6 flex items-center justify-center rounded-md text-zinc-500 hover:text-red-400 hover:bg-white/10 cursor-pointer"
+                      className="w-6 h-6 flex items-center justify-center rounded-lg text-zinc-500 hover:text-red-400 hover:bg-white/10 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -4029,7 +4026,7 @@ for (const f of visibleFields) {
     // Раскрытый раздел выделен так же, как заголовок в фокусе при
     // навигации клавиатурой (фон, кольцо, акцентный текст и стрелка) — и
     // остаётся выделенным, когда фокус уходит в поля раздела.
-    className={`mt-5 mb-1 py-1.5 px-2 flex items-center gap-2 cursor-pointer group select-none outline-none rounded-lg
+    className={`mt-5 mb-1 py-1.5 px-2 flex items-center gap-2 cursor-pointer group select-none outline-none rounded-xl
       focus:bg-white/10 focus:ring-2 focus:ring-amber-400/40 focus:ring-inset ${
       collapsedHeaders.has(f.id) ? '' : 'bg-white/10 ring-2 ring-amber-400/40 ring-inset'}`}
     onClick={() => openOnlySection(f.id)}
@@ -4083,7 +4080,7 @@ for (const f of visibleFields) {
       onClick={(e) => { e.stopPropagation(); removeSection(f.id); }}
       aria-label={`Удалить раздел «${f.label || ''}»`}
       title="Удалить раздел с полями (Ctrl+Z — вернуть)"
-      className="w-6 h-6 flex items-center justify-center rounded-md text-zinc-500 hover:text-red-400 hover:bg-white/10 transition-[color,background-color,opacity] cursor-pointer opacity-0 group-hover:opacity-100 group-focus:opacity-100 pointer-coarse:opacity-100"
+      className="w-6 h-6 flex items-center justify-center rounded-lg text-zinc-500 hover:text-red-400 hover:bg-white/10 transition-[color,background-color,opacity] cursor-pointer opacity-0 group-hover:opacity-100 group-focus:opacity-100 pointer-coarse:opacity-100"
     >
       <Trash2 size={15} />
     </button>
@@ -4096,7 +4093,7 @@ for (const f of visibleFields) {
   // (рядом остаются кнопки +/удалить), иначе колонка названий в 40%
   // ширины обрезает названия и сжимает текст в узкий столбик. С sm —
   // в строку: содержимое сразу за названием (не выровнено по колонке).
-  <div className={`relative flex flex-wrap sm:flex-nowrap items-start gap-x-2 gap-y-0.5 px-2 py-1 rounded-lg transition-colors ${
+  <div className={`relative flex flex-wrap sm:flex-nowrap items-start gap-x-2 gap-y-0.5 px-2 py-1 rounded-xl transition-colors ${
     activeFieldId === f.id ? 'bg-white/[0.04]' : 'hover:bg-white/[0.02]'
   }`}>
     {/* Название поля — редактируемое, на сером фоне */}
@@ -4260,7 +4257,7 @@ for (const f of visibleFields) {
               onKeyDown={e => handleFieldTabNavigation(e, f.id)}
               className="peer sr-only"
             />
-            <span className="w-4 h-4 rounded border-2 border-white/40 bg-transparent peer-checked:bg-amber-400 peer-checked:border-amber-400 peer-focus-visible:ring-2 peer-focus-visible:ring-amber-400/40 transition-all flex items-center justify-center">
+            <span className="w-4 h-4 rounded-md border-2 border-white/40 bg-transparent peer-checked:bg-amber-400 peer-checked:border-amber-400 peer-focus-visible:ring-2 peer-focus-visible:ring-amber-400/40 transition-all flex items-center justify-center">
               {!!fieldsData[f.id] && (
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3 text-black">
                   <path d="M5 13l4 4L19 7" />
@@ -4349,7 +4346,7 @@ for (const f of visibleFields) {
         onClick={() => addTextFieldAfter(f.id)}
         tabIndex={-1}
         aria-label="Добавить поле"
-        className={`w-6 h-6 flex items-center justify-center rounded-md text-zinc-500 hover:text-white hover:bg-white/10 transition-[color,background-color,opacity] cursor-pointer ${railVisibilityClass}`}
+        className={`w-6 h-6 flex items-center justify-center rounded-lg text-zinc-500 hover:text-white hover:bg-white/10 transition-[color,background-color,opacity] cursor-pointer ${railVisibilityClass}`}
       >
         <Plus className="w-4 h-4" />
       </button>
@@ -4357,7 +4354,7 @@ for (const f of visibleFields) {
         onClick={() => removeField(f.id)}
         tabIndex={-1}
         aria-label="Удалить"
-        className={`w-6 h-6 flex items-center justify-center rounded-md text-zinc-500 hover:text-red-400 hover:bg-white/10 transition-[color,background-color,opacity] cursor-pointer ${railVisibilityClass}`}
+        className={`w-6 h-6 flex items-center justify-center rounded-lg text-zinc-500 hover:text-red-400 hover:bg-white/10 transition-[color,background-color,opacity] cursor-pointer ${railVisibilityClass}`}
       >
         <Trash2 size={15} />
       </button>
@@ -4378,11 +4375,11 @@ for (const f of visibleFields) {
           // На мобильном высота — от видимой над клавиатурой области
           // (--vv-height), а не от полной высоты экрана (vh): иначе при
           // открытой клавиатуре попап не помещался под полем и обрезался.
-          className="absolute top-full left-0 right-0 mt-2 z-40 max-h-[calc(50vh-7rem)] max-lg:max-h-[min(calc(50vh-7rem),calc(var(--vv-height,100dvh)-14rem))] flex flex-col rounded-2xl bg-zinc-900 border border-white/10 shadow-2xl overflow-hidden"
+          className="absolute top-full left-0 right-0 mt-2 z-40 max-h-[calc(50vh-7rem)] max-lg:max-h-[min(calc(50vh-7rem),calc(var(--vv-height,100dvh)-14rem))] flex flex-col rounded-xl bg-zinc-900/90 backdrop-blur-md shadow-xl overflow-hidden"
         >
           {/* Шапка — закреплена (не прокручивается со списком). Сворачивать
               попап больше незачем: он под полем и ничего не закрывает. */}
-          <div className="shrink-0 flex items-center gap-2 px-3.5 py-2 text-[11px] text-zinc-500">
+          <div className="shrink-0 flex items-center gap-2 px-3.5 py-2 text-xs text-zinc-500">
             Находки
             <span className="tabular-nums">{findings.length}</span>
           </div>
@@ -4390,10 +4387,10 @@ for (const f of visibleFields) {
           <div className="min-h-0 flex flex-col overflow-hidden">
           {/* Автозаключение — сразу под шапкой, ближе к полю; не
               прокручивается вместе со списком находок. */}
-          <div className="shrink-0 border-y border-white/10 px-3.5 py-2 text-xs">
+          <div className="shrink-0 border-y border-white/[0.06] px-3.5 py-2 text-xs">
             {conclusionDraft?.fieldId === f.id ? (
               <>
-                <div className="mb-1 flex items-center gap-1.5 text-[11px] text-zinc-500">
+                <div className="mb-1 flex items-center gap-1.5 text-xs text-zinc-500">
                   <Sparkles className="w-3 h-3 text-amber-400" aria-hidden="true" />
                   Предлагаемое заключение
                 </div>
@@ -4403,7 +4400,7 @@ for (const f of visibleFields) {
                     type="button"
                     tabIndex={-1}
                     onClick={() => insertConclusion(f.id)}
-                    className="rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-medium text-zinc-950 hover:bg-amber-300 transition-colors cursor-pointer"
+                    className="rounded-xl bg-amber-400 px-2.5 py-1 text-xs font-medium text-zinc-950 hover:bg-amber-300 transition-colors cursor-pointer"
                   >
                     {String(value).trim() ? 'Заменить текст' : 'Вставить'} <span className="opacity-60">Alt+Enter</span>
                   </button>
@@ -4411,7 +4408,7 @@ for (const f of visibleFields) {
                     type="button"
                     tabIndex={-1}
                     onClick={() => requestConclusion(f.id)}
-                    className="rounded-lg px-2.5 py-1 text-[11px] text-zinc-400 hover:text-zinc-200 hover:bg-white/10 transition-colors cursor-pointer"
+                    className="rounded-xl px-2.5 py-1 text-xs text-zinc-400 hover:text-zinc-200 hover:bg-white/10 transition-colors cursor-pointer"
                   >
                     Ещё вариант <span className="opacity-60">Alt+Z</span>
                   </button>
@@ -4419,14 +4416,14 @@ for (const f of visibleFields) {
                     type="button"
                     tabIndex={-1}
                     onClick={cancelConclusion}
-                    className="ml-auto rounded-lg px-2.5 py-1 text-[11px] text-zinc-400 hover:text-zinc-200 hover:bg-white/10 transition-colors cursor-pointer"
+                    className="ml-auto rounded-xl px-2.5 py-1 text-xs text-zinc-400 hover:text-zinc-200 hover:bg-white/10 transition-colors cursor-pointer"
                   >
                     Отклонить <span className="opacity-60">Esc</span>
                   </button>
                 </div>
               </>
             ) : conclusionLoading ? (
-              <div className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+              <div className="flex items-center gap-1.5 text-xs text-zinc-400">
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" aria-hidden="true" />
                 Формулирую заключение… <span className="text-zinc-600">Esc — отменить</span>
               </div>
@@ -4435,7 +4432,7 @@ for (const f of visibleFields) {
                 type="button"
                 tabIndex={-1}
                 onClick={() => requestConclusion(f.id)}
-                className="flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 -mx-1.5 text-[11px] text-zinc-300 hover:text-amber-300 hover:bg-white/5 transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 rounded-xl px-1.5 py-0.5 -mx-1.5 text-xs text-zinc-300 hover:text-amber-300 hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
                 Сформулировать заключение
@@ -4449,7 +4446,7 @@ for (const f of visibleFields) {
             {findings.map((item, i) => (
               <div key={item.id}>
                 {item.section && item.section !== findings[i - 1]?.section && (
-                  <div className={`${i > 0 ? 'mt-1.5' : ''} mb-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500`}>
+                  <div className={`${i > 0 ? 'mt-1.5' : ''} mb-0.5 text-xs font-medium text-zinc-500`}>
                     {item.section}
                   </div>
                 )}
@@ -4489,14 +4486,15 @@ for (const f of visibleFields) {
             <AnimatePresence initial={false}>
               {reviewVisible && (
                 <motion.div key="review" {...COLLAPSE} className="overflow-hidden">
-                  {renderReviewPanel('mb-2 max-h-[55vh] overflow-y-auto rounded-xl bg-zinc-900 border border-white/10 shadow-2xl')}
+                  {renderReviewPanel(`mb-2 max-h-[55vh] overflow-y-auto ${POPOVER_CLASS} border border-white/10`)}
                 </motion.div>
               )}
             </AnimatePresence>
-          <div className="rounded-2xl bg-zinc-900/75 border border-white/10 shadow-2xl p-2">
-            <div className="px-2 pt-1 pb-2 text-xs text-zinc-500 truncate">
-              Быстрые кнопки{activeField?.label ? <> · <span className="text-zinc-300">{activeField.label}</span></> : null}
-            </div>
+          {/* Карточка и списки фраз — в общем стиле всплывающих списков
+              (POPOVER_CLASS), строки 32px, rounded-xl; у самой карточки —
+              рамка, как у остальных карточек страницы. Подписи
+              «Быстрые кнопки · поле» нет — и так понятно. */}
+          <div className={`${POPOVER_CLASS} border border-white/10`}>
             {activeFieldId && activeField?.quickButtons && activeField.quickButtons.length > 0 ? (
     <div
       className="flex flex-col gap-0.5"
@@ -4555,8 +4553,8 @@ for (const f of visibleFields) {
               // Раскрытая группа — серый фон и янтарный текст. text-white —
               // только у закрытой: вместе с text-amber-400 в одном классе
               // побеждал белый, и янтарный у раскрытой не показывался.
-              className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left text-sm hover:bg-white/5 hover:text-amber-400 focus:outline-none cursor-pointer transition-colors ${
-                isOpen ? 'bg-white/5 text-amber-400' : 'text-white'
+              className={`w-full h-8 flex items-center gap-2 px-3 rounded-xl text-left text-sm hover:bg-white/10 focus:outline-none cursor-pointer transition-colors ${
+                isOpen ? 'bg-white/10 text-white font-medium' : 'text-zinc-200'
               }`}
               onClick={() => {
                 if (isSinglePhrase && singlePhrase) {
@@ -4567,7 +4565,7 @@ for (const f of visibleFields) {
                 setOpenQuickButtonGroupIdx(prev => (prev === gIdx ? null : gIdx));
               }}
             >
-              <span className={`inline-flex items-center justify-center w-4 h-4 text-[10px] font-medium rounded shrink-0 ${gIdx < 9 ? 'bg-white/10 text-zinc-300' : ''}`}>
+              <span className={`inline-flex items-center justify-center w-5 h-5 text-xs font-medium rounded-lg shrink-0 ${gIdx < 9 ? 'bg-white/10 text-zinc-400' : ''}`}>
                 {gIdx < 9 ? gIdx + 1 : ''}
               </span>
               <span className="flex-1 min-w-0 truncate">{group.label || 'Группа'}</span>
@@ -4581,9 +4579,9 @@ for (const f of visibleFields) {
                 // !scale-100 — только прозрачность, без «вырастания» из 95%
                 // (своя анимация daisyUI), как у остальных всплывающих
                 // списков (lib/motion.ts).
-                className="dropdown-content menu !scale-100 ease-[cubic-bezier(0.22,1,0.36,1)] bg-zinc-900 border border-white/10 shadow-2xl rounded-box z-[10000] w-full min-w-[320px] p-1 mt-1"
+                className={`dropdown-content menu !scale-100 ease-[cubic-bezier(0.22,1,0.36,1)] ${POPOVER_CLASS} z-[10000] w-full min-w-[320px] mt-1`}
               >
-                <div className="max-h-[280px] overflow-y-auto overflow-x-hidden py-1 overscroll-contain scrollbar-thin scrollbar-thumb-zinc-500 scrollbar-track-zinc-900/30">
+                <div className="max-h-[280px] overflow-y-auto overflow-x-hidden overscroll-contain scrollbar-thin scrollbar-thumb-zinc-500 scrollbar-track-zinc-900/30">
                   {phrases.map((phrase: string, pIdx: number) => {
                     // Подсветка курсором (hover) и подсветка клавиатурой
                     // (pathNav) — два независимых источника: наводя мышь на
@@ -4609,7 +4607,7 @@ for (const f of visibleFields) {
                         data-path-group={gIdx}
                         data-path-phrase={pIdx}
                         onClick={() => insertPhrase(phrase)}
-                        className={`w-full text-left justify-start text-xs py-3 px-5 rounded-lg text-white transition-colors ${
+                        className={`w-full text-left justify-start text-sm leading-5 py-[6px] px-3 rounded-xl text-white transition-colors ${
                           isKeyboardSelected
                             ? 'bg-white/10'
                             : isNavOpen
@@ -4630,7 +4628,7 @@ for (const f of visibleFields) {
       })}
     </div>
             ) : (
-              <p className="px-2 pb-2 text-xs text-zinc-600">
+              <p className="px-3 py-1.5 text-xs text-zinc-500">
                 {activeFieldId ? 'У этого поля нет быстрых кнопок' : 'Поставьте курсор в поле'}
               </p>
             )}
@@ -4662,9 +4660,9 @@ for (const f of visibleFields) {
         const caption = groups.length > 0
           ? (activeField?.label || 'Быстрые кнопки')
           : mobilePanel?.kind === 'more' ? 'Действия' : 'Проверка протокола';
-        const PILL_CLASS = 'shrink-0 h-10 px-4 inline-flex items-center gap-1.5 rounded-full text-[14px] whitespace-nowrap transition-colors cursor-pointer';
-        const ROW_CLASS = 'w-full flex items-center gap-3 px-4 py-3 text-left text-[15px] leading-snug active:bg-white/10 cursor-pointer';
-        const ACTION_CLASS = 'flex-1 min-w-0 h-14 flex flex-col items-center justify-center gap-0.5 text-[11px] transition-colors cursor-pointer active:bg-white/5';
+        const PILL_CLASS = 'shrink-0 h-10 px-4 inline-flex items-center gap-1.5 rounded-xl text-sm whitespace-nowrap transition-colors cursor-pointer';
+        const ROW_CLASS = 'w-full min-h-11 flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-sm leading-snug active:bg-white/10 cursor-pointer';
+        const ACTION_CLASS = 'flex-1 min-w-0 h-14 flex flex-col items-center justify-center gap-0.5 text-xs transition-colors cursor-pointer active:bg-white/5';
         return (
           <div
             data-mobile-bottom
@@ -4678,7 +4676,7 @@ for (const f of visibleFields) {
                   // Только прозрачность — карточка проявляется и тает на
                   // своём месте, ниоткуда не выезжая.
                   {...FADE}
-                  className="pointer-events-auto mx-2 mb-2 rounded-[22px] overflow-hidden border border-white/[0.12] bg-zinc-900/60 backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.45] shadow-[0_16px_48px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.06)]"
+                  className="pointer-events-auto mx-2 mb-2 rounded-2xl overflow-hidden border border-white/10 bg-zinc-900/90 backdrop-blur-md shadow-xl"
                 >
                   {/* Раскрытый список — плавно по высоте; содержимое при
                       переключении групп/меню сменяется лёгким наплывом. */}
@@ -4694,7 +4692,7 @@ for (const f of visibleFields) {
                           initial={{ opacity: 0 }}
                           animate={{ opacity: 1 }}
                           transition={{ duration: DURATION.base, ease: EASE }}
-                          className="max-h-[min(20rem,calc(var(--vv-height,100dvh)-14rem))] overflow-y-auto overscroll-contain divide-y divide-white/[0.07] border-b border-white/10"
+                          className="max-h-[min(20rem,calc(var(--vv-height,100dvh)-14rem))] overflow-y-auto overscroll-contain p-1 border-b border-white/10"
                         >
                           {mobilePanel?.kind === 'group' && openGroup && (openGroup.phrases || []).filter(Boolean).map((phrase, pIdx) => (
                             <button
@@ -4712,12 +4710,12 @@ for (const f of visibleFields) {
                             : <div className="px-4 py-3 text-sm text-zinc-400">Замечаний нет</div>)}
                           {mobilePanel?.kind === 'more' && (
                             <>
-                              <button type="button" tabIndex={-1} onClick={menuAction(openPhraseMemory)} className={`${ROW_CLASS} text-zinc-100`}><Sparkles className="w-[18px] h-[18px] text-zinc-400" strokeWidth={1.75} />Выученные фразы поля</button>
-                              <button type="button" tabIndex={-1} onClick={menuAction(() => setShowAbbrModal(true))} className={`${ROW_CLASS} text-zinc-100`}><Settings className="w-[18px] h-[18px] text-zinc-400" strokeWidth={1.75} />Автокоррекции</button>
-                              <button type="button" tabIndex={-1} onClick={menuAction(goToTemplateEditor)} className={`${ROW_CLASS} text-zinc-100`}><Pencil className="w-[18px] h-[18px] text-zinc-400" strokeWidth={1.75} />Редактировать шаблон</button>
-                              <button type="button" tabIndex={-1} onClick={menuAction(goToTemplateList)} className={`${ROW_CLASS} text-zinc-100`}><Home className="w-[18px] h-[18px] text-zinc-400" strokeWidth={1.75} />К списку шаблонов</button>
-                              <button type="button" tabIndex={-1} onClick={menuAction(collapseAllSections)} className={`${ROW_CLASS} text-zinc-100`}><ChevronsDownUp className="w-[18px] h-[18px] text-zinc-400" strokeWidth={1.75} />Свернуть все разделы</button>
-                              <button type="button" tabIndex={-1} onClick={menuAction(resetToDefault)} className={`${ROW_CLASS} text-red-400`}><RotateCcw className="w-[18px] h-[18px]" strokeWidth={1.75} />Сбросить протокол</button>
+                              <button type="button" tabIndex={-1} onClick={menuAction(openPhraseMemory)} className={`${ROW_CLASS} text-zinc-100`}><Sparkles className="w-[18px] h-[18px] text-zinc-400" />Выученные фразы поля</button>
+                              <button type="button" tabIndex={-1} onClick={menuAction(() => setShowAbbrModal(true))} className={`${ROW_CLASS} text-zinc-100`}><Settings className="w-[18px] h-[18px] text-zinc-400" />Автокоррекции</button>
+                              <button type="button" tabIndex={-1} onClick={menuAction(goToTemplateEditor)} className={`${ROW_CLASS} text-zinc-100`}><Pencil className="w-[18px] h-[18px] text-zinc-400" />Редактировать шаблон</button>
+                              <button type="button" tabIndex={-1} onClick={menuAction(goToTemplateList)} className={`${ROW_CLASS} text-zinc-100`}><Home className="w-[18px] h-[18px] text-zinc-400" />К списку шаблонов</button>
+                              <button type="button" tabIndex={-1} onClick={menuAction(collapseAllSections)} className={`${ROW_CLASS} text-zinc-100`}><ChevronsDownUp className="w-[18px] h-[18px] text-zinc-400" />Свернуть все разделы</button>
+                              <button type="button" tabIndex={-1} onClick={menuAction(resetToDefault)} className={`${ROW_CLASS} text-red-400`}><RotateCcw className="w-[18px] h-[18px]" />Сбросить протокол</button>
                             </>
                           )}
                         </motion.div>
@@ -4737,11 +4735,11 @@ for (const f of visibleFields) {
                     transition={{ duration: DURATION.base, ease: EASE }}
                   >
                     <div className="flex items-center gap-2 px-4 pt-3 pb-1">
-                      <span className="flex-1 min-w-0 truncate text-[12px] font-medium tracking-wide text-zinc-400">
+                      <span className="flex-1 min-w-0 truncate text-xs font-medium text-zinc-400">
                         {caption}
                       </span>
                       {panelOpen && (
-                        <button type="button" tabIndex={-1} onClick={closePanel} aria-label="Закрыть" className="-my-1 -mr-2 w-8 h-8 flex items-center justify-center rounded-full text-zinc-400 active:bg-white/10 cursor-pointer">
+                        <button type="button" tabIndex={-1} onClick={closePanel} aria-label="Закрыть" className="-my-1 -mr-2 w-8 h-8 flex items-center justify-center rounded-xl text-zinc-400 active:bg-white/10 cursor-pointer">
                           <X className="w-4 h-4" />
                         </button>
                       )}
@@ -4755,7 +4753,7 @@ for (const f of visibleFields) {
                             onClick={() => setMobilePanel(p => (p?.kind === 'review' ? null : { kind: 'review' }))}
                             className={`${PILL_CLASS} ${mobilePanel?.kind === 'review' ? 'bg-amber-400 text-zinc-950' : 'bg-amber-400/15 text-amber-300 active:bg-amber-400/25'}`}
                           >
-                            {reviewLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <SpellCheck className="w-4 h-4" strokeWidth={1.75} />}
+                            {reviewLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <SpellCheck className="w-4 h-4" />}
                             Проверка
                             {reviewCount > 0 && <span className="tabular-nums font-semibold">{reviewCount}</span>}
                           </button>
@@ -4773,11 +4771,10 @@ for (const f of visibleFields) {
                                 if (isSingle) { insertPhrase(phrases[0]); return; }
                                 setMobilePanel(p => (p?.kind === 'group' && p.idx === gIdx ? null : { kind: 'group', idx: gIdx }));
                               }}
-                              // Цвета — как у кнопок групп на десктопе: обычная ≈ фон
-                              // панели (rgb 24–25), раскрытая — серая (rgb 32) с
-                              // янтарным текстом. Прозрачность подобрана под стекло
-                              // карточки, у которого своя подложка.
-                              className={`${PILL_CLASS} ${isOpen ? 'bg-white/[0.07] text-amber-400' : 'bg-white/[0.04] text-zinc-100 active:bg-white/[0.07]'}`}
+                              // Как группы на десктопе: раскрытая — серая и
+                              // полужирная (открытое — серым, янтарный — только
+                              // выбранное значение и главная кнопка).
+                              className={`${PILL_CLASS} ${isOpen ? 'bg-white/10 text-white font-medium' : 'bg-white/[0.06] text-zinc-100 active:bg-white/10'}`}
                             >
                               {isSingle && <Plus className="w-4 h-4 opacity-60" />}
                               {group.label || 'Группа'}
@@ -4798,7 +4795,7 @@ for (const f of visibleFields) {
               className="pointer-events-auto flex items-stretch pb-[env(safe-area-inset-bottom)] bg-zinc-900/70 backdrop-blur-2xl backdrop-saturate-150 border-t border-white/10"
             >
               <button type="button" tabIndex={-1} onClick={copyToClipboard} className={`${ACTION_CLASS} text-amber-400`}>
-                <Copy className="w-5 h-5" strokeWidth={1.75} />
+                <Copy className="w-5 h-5" />
                 Копировать
               </button>
               <button
@@ -4807,11 +4804,11 @@ for (const f of visibleFields) {
                 onClick={() => { runReview(true); setMobilePanel({ kind: 'review' }); }}
                 className={`${ACTION_CLASS} text-zinc-300`}
               >
-                <SpellCheck className="w-5 h-5" strokeWidth={1.75} />
+                <SpellCheck className="w-5 h-5" />
                 Проверить
               </button>
               <button type="button" tabIndex={-1} onClick={downloadTxt} className={`${ACTION_CLASS} text-zinc-300`}>
-                <Download className="w-5 h-5" strokeWidth={1.75} />
+                <Download className="w-5 h-5" />
                 Сохранить
               </button>
               <button
@@ -4820,7 +4817,7 @@ for (const f of visibleFields) {
                 onClick={() => setMobilePanel(p => (p?.kind === 'more' ? null : { kind: 'more' }))}
                 className={`${ACTION_CLASS} ${mobilePanel?.kind === 'more' ? 'text-white' : 'text-zinc-300'}`}
               >
-                <MoreHorizontal className="w-5 h-5" strokeWidth={1.75} />
+                <MoreHorizontal className="w-5 h-5" />
                 Ещё
               </button>
             </nav>
@@ -4842,8 +4839,7 @@ for (const f of visibleFields) {
           return (
             <>
               <ModalHeader
-                title="Выученные фразы"
-                subtitle={fieldId === STATE_AFTER_FIELD_ID ? 'Примечание' : field?.type === 'conclusion' ? 'Заключение' : (field?.label || 'Текстовое поле')}
+                title={`Выученные фразы · ${fieldId === STATE_AFTER_FIELD_ID ? 'Примечание' : field?.type === 'conclusion' ? 'Заключение' : (field?.label || 'Текстовое поле')}`}
                 onClose={() => setPhraseMemoryFieldId(null)}
               />
               <ModalBody className="max-h-[60vh] py-3">
@@ -4857,14 +4853,14 @@ for (const f of visibleFields) {
                     ...(rules?.auto || []).map((text, i) => ({ text, kind: 'auto' as const, i })),
                   ];
                   return (
-                    <div className="mb-4 pb-4 border-b border-white/10">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Правила автозаключения</span>
+                    <div className="mb-4">
+                      <div className="flex items-center gap-2 mb-1.5">
+                        <span className="text-xs text-zinc-500">Правила автозаключения</span>
                         <button
                           type="button"
                           onClick={() => refreshConclusionRules(fieldId, true)}
                           disabled={refreshing || !edits.length}
-                          className="ml-auto flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-zinc-400 hover:text-amber-300 hover:bg-white/5 disabled:opacity-40 disabled:cursor-default transition-colors cursor-pointer"
+                          className="ml-auto flex items-center gap-1.5 rounded-xl px-2.5 h-7 text-xs text-zinc-400 hover:text-amber-300 hover:bg-white/10 disabled:opacity-40 disabled:cursor-default transition-colors cursor-pointer"
                         >
                           {refreshing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-400" />}
                           Обновить по правкам
@@ -4875,50 +4871,50 @@ for (const f of visibleFields) {
                         {' '}Учтено правок: {editedCount} из {edits.length}
                         {rules?.pending ? `, до обновления правил — ${Math.max(0, RULES_EVERY - rules.pending)}` : ''}.
                       </p>
-                      {items.length === 0 ? (
-                        <p className="py-2 text-sm text-zinc-500">Правил пока нет</p>
-                      ) : items.map(item => (
-                        <div key={`${item.kind}-${item.i}`} className="group flex items-start gap-3 -mx-3 px-3 py-1.5 rounded-lg hover:bg-white/5">
-                          <span className="flex-1 min-w-0 text-sm text-zinc-100 break-words">{item.text}</span>
-                          <span className="shrink-0 mt-0.5 text-[10px] uppercase tracking-wide text-zinc-500">{item.kind === 'manual' ? 'ваше' : 'ИИ'}</span>
-                          <button
-                            type="button"
-                            onClick={() => phraseMemory.updateConclusionRules(fieldId, r => removeRule(r, item.kind, item.i))}
-                            aria-label="Удалить правило"
-                            className="w-7 h-7 shrink-0 flex items-center justify-center rounded-md text-zinc-500 hover:text-red-400 hover:bg-white/10 transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      ))}
-                      <form
-                        className="mt-2 flex items-center gap-2"
-                        onSubmit={(e) => { e.preventDefault(); addConclusionRule(fieldId); }}
-                      >
-                        <input
-                          value={newRuleText}
-                          onChange={(e) => setNewRuleText(e.target.value)}
-                          placeholder="Своё правило, например: не выносить в заключение кисты почек"
-                          className={`${MODAL_INPUT_CLASS} flex-1 min-w-0`}
-                        />
-                        <button
-                          type="submit"
-                          disabled={!newRuleText.trim()}
-                          aria-label="Добавить правило"
-                          className="w-9 h-9 shrink-0 flex items-center justify-center rounded-lg text-amber-400 hover:bg-white/10 disabled:opacity-40 disabled:cursor-default transition-colors cursor-pointer"
-                        >
-                          <Plus className="w-4 h-4" />
-                        </button>
-                      </form>
-                      <div className="mt-4 text-[11px] font-medium uppercase tracking-wider text-zinc-500">Фразы</div>
+                      {/* Правила — строками на подложке; своё правило — в
+                          последней строке (Enter — добавить). */}
+                      <div className={LIST_PANEL_CLASS}>
+                        <AnimatePresence initial={false}>
+                        {items.map(item => (
+                          <CollapseRow key={`${item.kind}-${item.text}`}>
+                          <div className={`group/row ${listRowClass()} items-start cursor-default`}>
+                            <span className="flex-1 min-w-0 text-zinc-100 break-words">{item.text}</span>
+                            <span className="shrink-0 text-xs text-zinc-500">{item.kind === 'manual' ? 'ваше' : 'ИИ'}</span>
+                            <button
+                              type="button"
+                              onClick={() => phraseMemory.updateConclusionRules(fieldId, r => removeRule(r, item.kind, item.i))}
+                              aria-label="Удалить правило"
+                              className={`${ROW_ACTION_CLASS} -my-0.5 -mr-1.5`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          </CollapseRow>
+                        ))}
+                        </AnimatePresence>
+                        <form onSubmit={(e) => { e.preventDefault(); addConclusionRule(fieldId); }}>
+                          <input
+                            value={newRuleText}
+                            onChange={(e) => setNewRuleText(e.target.value)}
+                            aria-label="Своё правило"
+                            placeholder="Добавить правило"
+                            className="w-full h-8 px-3 rounded-xl bg-transparent hover:bg-white/5 focus:bg-white/10 text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-colors"
+                          />
+                        </form>
+                      </div>
+                      <div className="mt-4 text-xs text-zinc-500">Фразы</div>
                     </div>
                   );
                 })()}
                 {phrases.length === 0 ? (
                   <p className="py-6 text-center text-sm text-zinc-500">Пока ничего не выучено</p>
-                ) : phrases.map(({ key, entry }) => (
-                  <div key={key} className="group flex items-center gap-3 -mx-3 px-3 py-1.5 rounded-lg hover:bg-white/5">
-                    <span className="flex-1 min-w-0 text-sm text-zinc-100 break-words">
+                ) : (
+                <div className={LIST_PANEL_CLASS}>
+                <AnimatePresence initial={false}>
+                {phrases.map(({ key, entry }) => (
+                  <CollapseRow key={key}>
+                  <div className={`group/row ${listRowClass()} cursor-default`}>
+                    <span className="flex-1 min-w-0 text-zinc-100 break-words">
                       {entry.t.split(SLOT).map((part, i) => (
                         <span key={i}>
                           {i > 0 && <span className="text-zinc-500">…</span>}
@@ -4931,14 +4927,18 @@ for (const f of visibleFields) {
                       type="button"
                       onClick={() => fieldId && phraseMemory.forget(fieldId, key)}
                       aria-label="Забыть фразу"
-                      className="w-7 h-7 shrink-0 flex items-center justify-center rounded-md text-zinc-500 hover:text-red-400 hover:bg-white/10 transition-colors cursor-pointer"
+                      className={`${ROW_ACTION_CLASS} -my-0.5 -mr-1.5`}
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
+                  </CollapseRow>
                 ))}
+                </AnimatePresence>
+                </div>
+                )}
               </ModalBody>
-              <div className="px-6 py-3 border-t border-white/10 text-xs text-zinc-500 leading-relaxed">
+              <div className="px-4 sm:px-5 py-3 border-t border-white/10 text-xs text-zinc-500 leading-relaxed">
                 {/* «Заключение»: фразы нужны ИИ для формулировки заключения,
                     клавиши подсказок при наборе там не к месту. */}
                 {field?.type === 'conclusion' ? (
@@ -4966,12 +4966,14 @@ for (const f of visibleFields) {
         }}
       >
         <ModalHeader title="Заметки" onClose={() => setShowNotesModal(false)} />
-        <ModalBody className="max-h-[60vh] py-3">
+        <ModalBody className="max-h-[60vh] py-4">
           {notesLinks.length === 0 && (
             <p className="py-4 text-center text-sm text-zinc-500">
               В этом шаблоне нет заметок — их можно добавить в конструкторе шаблона.
             </p>
           )}
+          {notesLinks.length > 0 && (
+          <div className={LIST_PANEL_CLASS}>
           {notesLinks.filter(link => isSafeUrl(link.url)).map((link, i) => (
             <a
               key={i}
@@ -4988,15 +4990,16 @@ for (const f of visibleFields) {
                 setShowNotesModal(false);
                 setNoteViewerIndex(at);
               }}
-              className="group flex items-center gap-2.5 -mx-3 px-3 py-2 rounded-lg text-sm text-white hover:bg-white/5 hover:text-amber-400 transition-colors"
+              className={`group ${listRowClass()} text-zinc-100`}
             >
-              <LinkIcon className="w-4 h-4 shrink-0 text-zinc-500 group-hover:text-amber-400 transition-colors" />
               <span className="flex-1 min-w-0 truncate">{link.text}</span>
               {isImageUrl(link.url)
-                ? <ImageIcon className="w-3.5 h-3.5 shrink-0 text-zinc-600 group-hover:text-amber-400 transition-colors" />
-                : <ExternalLink className="w-3.5 h-3.5 shrink-0 text-zinc-600 group-hover:text-amber-400 transition-colors" />}
+                ? <ImageIcon className="w-3.5 h-3.5 shrink-0 text-zinc-500 group-hover:text-white transition-colors" />
+                : <ExternalLink className="w-3.5 h-3.5 shrink-0 text-zinc-500 group-hover:text-white transition-colors" />}
             </a>
           ))}
+          </div>
+          )}
         </ModalBody>
       </AnimatedModal>
 
@@ -5026,14 +5029,9 @@ for (const f of visibleFields) {
           }
         }}
       >
-        <ModalHeader
-          title="Второе мнение"
-          subtitle="Строка попадёт в самое начало протокола"
-          onClose={() => setShowSecondOpinionModal(false)}
-        />
+        <ModalHeader title="Второе мнение" onClose={() => setShowSecondOpinionModal(false)} />
         <ModalBody>
-          <div className="text-xs text-zinc-500 mb-2">Модальность</div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Модальность">
             {SECOND_OPINION_MODES.map(mode => {
               const active = secondOpinion.modality === mode.modality && secondOpinion.contrast === mode.contrast;
               return (
@@ -5047,7 +5045,7 @@ for (const f of visibleFields) {
                     const keepZone = z && (mode.modality === 'КТ' ? z.ct : z.mri);
                     return { ...prev, modality: mode.modality, contrast: mode.contrast, zone: keepZone ? prev.zone : '', side: keepZone ? prev.side : '' };
                   })}
-                  className={`${CHIP_CLASS} ${active ? CHIP_ACTIVE_CLASS : CHIP_IDLE_CLASS}`}
+                  className={`${chipClass(active)}`}
                 >
                   {mode.label}
                 </button>
@@ -5055,9 +5053,9 @@ for (const f of visibleFields) {
             })}
           </div>
 
-          <div className="text-xs text-zinc-500 mt-4 mb-2">Зона исследования</div>
           <input
             autoFocus
+            aria-label="Зона исследования"
             type="text"
             value={zoneQuery}
             onChange={(e) => { setZoneQuery(e.target.value); setZoneHighlight(0); }}
@@ -5075,14 +5073,14 @@ for (const f of visibleFields) {
                 chooseZone(secondOpinionZones[zoneHighlight].id);
               }
             }}
-            placeholder={selectedZone ? selectedZone.text : 'Поиск зоны: колен, грудной, мозга…'}
-            className={MODAL_INPUT_CLASS}
+            placeholder={selectedZone ? selectedZone.text : 'Зона исследования'}
+            className={`${MODAL_INPUT_CLASS} mt-3`}
           />
           {/* Высота списка меняется при поиске — окно плавно следует за ней. */}
           <SmoothHeight className="mt-2">
-          <div ref={zoneListRef} className="max-h-56 overflow-y-auto rounded-xl border border-white/10 bg-white/[0.02] py-1">
+          <div ref={zoneListRef} className={`max-h-56 overflow-y-auto ${LIST_PANEL_CLASS}`}>
             {secondOpinionZones.length === 0 && (
-              <div className="px-3 py-2 text-sm text-zinc-500">Ничего не найдено</div>
+              <div className="px-3 py-1.5 text-sm text-zinc-500">Ничего не найдено</div>
             )}
             {secondOpinionZones.map((z, i) => {
               const showGroup = i === 0 || secondOpinionZones[i - 1].group !== z.group;
@@ -5090,7 +5088,7 @@ for (const f of visibleFields) {
               return (
                 <div key={z.id}>
                   {showGroup && (
-                    <div className="px-3 pt-2 pb-1 text-[10px] uppercase tracking-wide text-zinc-500">{z.group}</div>
+                    <div className="px-3 pt-2 pb-1 text-xs text-zinc-500">{z.group}</div>
                   )}
                   <button
                     type="button"
@@ -5098,8 +5096,8 @@ for (const f of visibleFields) {
                     onMouseDown={(e) => e.preventDefault()}
                     onMouseMove={() => setZoneHighlight(i)}
                     onClick={() => chooseZone(z.id)}
-                    className={`w-full text-left px-3 py-1.5 text-sm flex items-center gap-2 cursor-pointer transition-colors
-                      ${selected ? 'text-amber-400' : 'text-zinc-200'} ${i === zoneHighlight ? 'bg-white/10' : ''}`}
+                    className={`w-full min-h-8 text-left px-3 py-1.5 rounded-xl text-sm flex items-center gap-2 cursor-pointer transition-colors
+                      ${selected ? 'text-amber-400 font-medium' : 'text-zinc-200'} ${i === zoneHighlight ? 'bg-white/10' : ''}`}
                   >
                     <span className="flex-1 min-w-0">{z.text}</span>
                     {selected && <Check className="w-4 h-4 shrink-0" />}
@@ -5113,16 +5111,15 @@ for (const f of visibleFields) {
           <AnimatePresence initial={false}>
             {selectedZone?.paired && (
               <CollapseRow key="side">
-                <div className="pt-4">
-                  <div className="text-xs text-zinc-500 mb-2">Сторона (необязательно)</div>
-                  <div className="flex flex-wrap gap-1.5">
+                <div className="pt-3">
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Сторона (необязательно)">
                     {SECOND_OPINION_SIDES.map(side => (
                       <button
                         key={side.value}
                         type="button"
                         aria-pressed={secondOpinion.side === side.value}
                         onClick={() => setSecondOpinion(prev => ({ ...prev, side: prev.side === side.value ? '' : side.value }))}
-                        className={`${CHIP_CLASS} ${secondOpinion.side === side.value ? CHIP_ACTIVE_CLASS : CHIP_IDLE_CLASS}`}
+                        className={`${chipClass(secondOpinion.side === side.value)}`}
                       >
                         {side.label}
                       </button>
@@ -5133,10 +5130,10 @@ for (const f of visibleFields) {
             )}
           </AnimatePresence>
 
-          <div className="text-xs text-zinc-500 mt-4 mb-2">Дата исследования</div>
           <input
             type="text"
             inputMode="numeric"
+            aria-label="Дата исследования"
             value={secondOpinion.date}
             onChange={(e) => {
               const date = maskDateInput(e.target.value);
@@ -5144,7 +5141,7 @@ for (const f of visibleFields) {
             }}
             placeholder="ДД-ММ-ГГГГ"
             maxLength={10}
-            className={`${MODAL_INPUT_CLASS} text-center tabular-nums`}
+            className={`${MODAL_INPUT_CLASS} mt-3 tabular-nums`}
           />
 
           {/* Как строка будет выглядеть в протоколе: появляется плавно
@@ -5188,11 +5185,7 @@ for (const f of visibleFields) {
           }
         }}
       >
-        <ModalHeader
-          title="Сравнение с предыдущим"
-          subtitle="Дата попадёт в начало протокола"
-          onClose={() => setShowComparisonModal(false)}
-        />
+        <ModalHeader title="Сравнение с предыдущим" onClose={() => setShowComparisonModal(false)} />
         {/* Отступы — padding внутри анимируемых строк, а не space-y: margin
             у раскрывающегося по высоте блока прыгал бы скачком. Окно само
             плавно меняет высоту вслед за строками (CollapseRow). */}
@@ -5205,7 +5198,7 @@ for (const f of visibleFields) {
             onChange={(e) => handleComparisonDateChange(e, 0)}
             placeholder="ДД-ММ-ГГГГ"
             maxLength={10}
-            className={`${MODAL_INPUT_CLASS} text-center tabular-nums`}
+            className={`${MODAL_INPUT_CLASS} tabular-nums`}
           />
           {/* Модальность — необязательно: без неё строка как раньше. */}
           <div className="flex flex-wrap gap-1.5 pt-2">
@@ -5215,7 +5208,7 @@ for (const f of visibleFields) {
                                 type="button"
                                 onClick={() => toggleComparisonModality(0, m)}
                                 aria-pressed={(comparisonModalities[0] || '') === m}
-                                className={`${CHIP_CLASS} ${(comparisonModalities[0] || '') === m ? CHIP_ACTIVE_CLASS : CHIP_IDLE_CLASS}`}
+                                className={`${chipClass((comparisonModalities[0] || '') === m)}`}
                               >
                                 {m}
                               </button>
@@ -5262,7 +5255,7 @@ for (const f of visibleFields) {
                               onChange={(e) => handleComparisonDateChange(e, realIndex)}
                               placeholder="ДД-ММ-ГГГГ"
                               maxLength={10}
-                              className={`${MODAL_INPUT_CLASS} text-center tabular-nums`}
+                              className={`${MODAL_INPUT_CLASS} tabular-nums`}
                             />
                             <button
                               onClick={() => {
@@ -5270,10 +5263,10 @@ for (const f of visibleFields) {
                                 setComparisonModalities(comparisonDates.map((_, i) => comparisonModalities[i] || '').filter((_, i) => i !== realIndex));
                                 setComparisonDateIds(comparisonDateIds.filter((_, i) => i !== realIndex));
                               }}
-                              className="w-8 h-8 shrink-0 flex items-center justify-center rounded-lg text-zinc-500 hover:text-red-400 hover:bg-white/5 transition-colors cursor-pointer"
+                              className="w-8 h-8 shrink-0 flex items-center justify-center rounded-xl text-zinc-500 hover:text-red-400 hover:bg-white/10 transition-colors cursor-pointer"
                               aria-label="Убрать дату"
                             >
-                              <Minus className="w-4 h-4" />
+                              <X className="w-3.5 h-3.5" />
                             </button>
                           </div>
                           <div className="flex flex-wrap gap-1.5 pt-2">
@@ -5283,7 +5276,7 @@ for (const f of visibleFields) {
                                 type="button"
                                 onClick={() => toggleComparisonModality(realIndex, m)}
                                 aria-pressed={(comparisonModalities[realIndex] || '') === m}
-                                className={`${CHIP_CLASS} ${(comparisonModalities[realIndex] || '') === m ? CHIP_ACTIVE_CLASS : CHIP_IDLE_CLASS}`}
+                                className={`${chipClass((comparisonModalities[realIndex] || '') === m)}`}
                               >
                                 {m}
                               </button>
@@ -5300,9 +5293,8 @@ for (const f of visibleFields) {
                       setComparisonDates([...comparisonDates, '']);
                       setComparisonDateIds([...comparisonDateIds, randomId()]);
                     }}
-                    className="h-8 px-2.5 -ml-2.5 inline-flex items-center gap-1.5 rounded-lg text-sm text-zinc-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+                    className={ADD_ROW_CLASS}
                   >
-                    <Plus className="w-4 h-4" />
                     Добавить исследование
                   </button>
                 </div>
@@ -5342,9 +5334,8 @@ for (const f of visibleFields) {
                 setShowStateAfterModal(false);
                 setPhraseMemoryFieldId(STATE_AFTER_FIELD_ID);
               }}
-              className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg text-sm text-zinc-300 bg-white/5 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+              className="h-8 px-3 inline-flex items-center rounded-xl text-sm text-zinc-300 bg-white/[0.06] hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
             >
-              <Sparkles className="w-4 h-4" />
               Выученные фразы
             </button>
           }
@@ -5391,8 +5382,8 @@ for (const f of visibleFields) {
               }}
               // Пока видна ИИ-подсказка — без placeholder'а, иначе они
               // накладываются друг на друга в пустом поле.
-              placeholder={ghost?.fieldId === STATE_AFTER_FIELD_ID ? '' : 'Например: состояние после артроскопии'}
-              className={`w-full bg-white/5 border border-white/10 rounded-xl ${STATE_AFTER_TEXT_CLASS} ${isGhostMidText(STATE_AFTER_FIELD_ID, stateAfterText) ? 'text-transparent caret-white' : 'text-white'} placeholder:text-zinc-500 focus:outline-none focus:border-white/20 transition-[border-color,height] duration-200 ease-out resize-none`}
+              aria-label="Примечание"
+              className={`w-full bg-white/[0.06] hover:bg-white/[0.08] focus:bg-white/10 border border-transparent rounded-xl ${STATE_AFTER_TEXT_CLASS} ${isGhostMidText(STATE_AFTER_FIELD_ID, stateAfterText) ? 'text-transparent caret-white' : 'text-white'} focus:outline-none transition-[background-color,height] duration-200 ease-out resize-none`}
               rows={3}
             />
             {ghost?.fieldId === STATE_AFTER_FIELD_ID && (
@@ -5447,12 +5438,15 @@ for (const f of visibleFields) {
           {/* Группы */}
           <div className={`sm:w-48 shrink-0 max-sm:max-h-40 border-b sm:border-b-0 sm:border-r border-white/10 p-3 flex flex-col ${abbrEditor ? 'max-sm:hidden' : ''}`}>
             {/* Отступ между строками — pb внутри строки, а не space-y (см.
-                CollapseRow). */}
-            <div className="flex-1 overflow-y-auto">
+                CollapseRow). Колонки окна — в стиле выпадающего списка
+                вариантов при вводе сокращения: подложка, строки rounded-xl,
+                выбранная — bg-white/10 и полужирная. */}
+            <div className="flex-1 min-h-0 overflow-y-auto">
+            <div className="rounded-xl bg-white/[0.04] p-1">
               <button
                 onClick={() => setSelectedCategory('Все')}
-                className={`mb-0.5 w-full h-9 px-3 flex items-center gap-2 rounded-lg text-sm transition-colors cursor-pointer ${
-                  selectedCategory === 'Все' ? 'bg-white/10 text-white' : 'text-zinc-400 hover:text-white hover:bg-white/5'
+                className={`mb-0.5 w-full h-8 px-3 flex items-center gap-2 rounded-xl text-sm transition-colors cursor-pointer ${
+                  selectedCategory === 'Все' ? 'bg-white/10 text-white font-medium' : 'text-zinc-300 hover:text-white hover:bg-white/5'
                 }`}
               >
                 <span className="flex-1 text-left truncate">Все</span>
@@ -5465,8 +5459,8 @@ for (const f of visibleFields) {
                   <CollapseRow key={rowId(rowIds.categories, cat)}>
                   <div className="pb-0.5">
                   <div
-                    className={`group/row h-9 px-3 flex items-center gap-1.5 rounded-lg text-sm transition-colors ${
-                      isSelected || editingCategory === cat ? 'bg-white/10 text-white' : 'text-zinc-400 hover:text-white hover:bg-white/5'
+                    className={`group/row h-8 px-3 flex items-center gap-1.5 rounded-xl text-sm transition-colors ${
+                      isSelected || editingCategory === cat ? 'bg-white/10 text-white font-medium' : 'text-zinc-300 hover:text-white hover:bg-white/5'
                     }`}
                   >
                     {/* Переименование — прямо в строке: поле без своего фона и
@@ -5503,17 +5497,17 @@ for (const f of visibleFields) {
                       <>
                         <button
                           onClick={() => { cancelInlineEditRef.current = false; setEditingCategory(cat); }}
-                          className="hidden group-hover/row:flex pointer-coarse:flex w-6 h-6 items-center justify-center rounded-md text-zinc-500 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                          className="hidden group-hover/row:flex pointer-coarse:flex w-6 h-6 items-center justify-center rounded-lg text-zinc-500 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                           aria-label="Переименовать группу"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
                         <button
                           onClick={() => confirmDeleteCategory(cat)}
-                          className="hidden group-hover/row:flex pointer-coarse:flex w-6 h-6 items-center justify-center rounded-md text-zinc-500 hover:text-red-400 hover:bg-white/10 transition-colors cursor-pointer"
+                          className="hidden group-hover/row:flex pointer-coarse:flex w-6 h-6 items-center justify-center rounded-lg text-zinc-500 hover:text-red-400 hover:bg-white/10 transition-colors cursor-pointer"
                           aria-label="Удалить группу"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <X className="w-3.5 h-3.5" />
                         </button>
                       </>
                     )}
@@ -5523,14 +5517,15 @@ for (const f of visibleFields) {
                 );
               })}
               </AnimatePresence>
+              {/* Как «Добавить вариант» в редакторе — последней строкой. */}
+              <button
+                onClick={addNewGroup}
+                className="w-full h-8 px-3 rounded-xl text-left text-sm text-zinc-500 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+              >
+                Новая группа
+              </button>
             </div>
-
-            <button
-              onClick={addNewGroup}
-              className="mt-3 h-9 w-full inline-flex items-center justify-center gap-1.5 rounded-lg text-sm text-zinc-300 bg-white/5 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
-            >
-              Новая группа
-            </button>
+            </div>
           </div>
 
           {/* Список сокращений (только сами сокращения) и редактор
@@ -5545,7 +5540,7 @@ for (const f of visibleFields) {
                   aria-label="Поиск"
                   value={searchTerm}
                   onChange={e => setSearchTerm(e.target.value)}
-                  className={`${MODAL_INPUT_CLASS} h-9 pl-9`}
+                  className="w-full h-8 pl-9 pr-3 rounded-xl border-0 bg-white/[0.06] hover:bg-white/[0.08] focus:bg-white/10 text-sm text-white focus:outline-none transition-colors"
                 />
               </div>
               <button
@@ -5553,15 +5548,15 @@ for (const f of visibleFields) {
                 onClick={() => openAbbrEditor(null)}
                 aria-label="Новое сокращение"
                 title="Новое сокращение"
-                className={`shrink-0 w-9 h-9 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
-                  abbrEditor && abbrEditor.key === null ? 'bg-amber-400 text-black' : 'bg-white/5 text-zinc-300 hover:bg-white/10 hover:text-white'
+                className={`shrink-0 w-8 h-8 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                  abbrEditor && abbrEditor.key === null ? 'bg-amber-400 text-black' : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10 hover:text-white'
                 }`}
               >
                 <Plus className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-1.5 pb-2">
+            <div className="flex-1 overflow-y-auto px-3 pb-3">
               {filteredAbbreviations.length === 0 && (
                 <div className="h-full flex flex-col items-center justify-center text-center px-6">
                   <div className="text-sm font-medium text-zinc-300">
@@ -5574,6 +5569,8 @@ for (const f of visibleFields) {
               )}
               {/* key по группе+поиску: при смене фильтра список пересоздаётся
                   без анимации; анимируются только добавление и удаление. */}
+              {filteredAbbreviations.length > 0 && (
+              <div className="rounded-xl bg-white/[0.04] p-1">
               <AnimatePresence key={`${selectedCategory}|${searchTerm}`} initial={false}>
                 {filteredAbbreviations.map(([abbr]) => {
                   const isOpen = abbrEditor?.key === abbr;
@@ -5583,8 +5580,8 @@ for (const f of visibleFields) {
                         type="button"
                         onClick={() => openAbbrEditor(abbr)}
                         aria-current={isOpen || undefined}
-                        className={`w-full px-3 py-2 rounded-lg text-left text-sm font-medium truncate transition-colors cursor-pointer ${
-                          isOpen ? 'bg-white/10 text-white' : 'text-zinc-300 hover:bg-white/5 hover:text-white'
+                        className={`mb-0.5 w-full h-8 px-3 rounded-xl text-left text-sm truncate transition-colors cursor-pointer ${
+                          isOpen ? 'bg-white/10 text-white font-medium' : 'text-zinc-300 hover:bg-white/5 hover:text-white'
                         }`}
                       >
                         {abbr}
@@ -5593,16 +5590,20 @@ for (const f of visibleFields) {
                   );
                 })}
               </AnimatePresence>
+              </div>
+              )}
             </div>
           </div>
 
           {/* Редактор: на широком экране — всегда (пустой — с подсказкой). */}
           <div className={`${abbrEditor ? 'flex' : 'max-sm:hidden flex'} flex-col flex-1 min-w-0 min-h-0 sm:border-l border-white/10`}>
-            {/* Смена сокращения в панели — растворение старого и проявление
-                нового (FADE), без сдвигов. */}
-            <AnimatePresence mode="wait" initial={false}>
+            {/* Смена сокращения — перекрёстное растворение: старое тает,
+                новое проявляется поверх с лёгким подъёмом (оба — absolute,
+                без пустого кадра между ними). */}
+            <div className="relative flex-1 min-h-0">
+            <AnimatePresence initial={false}>
             {abbrEditor ? (
-              <motion.div key={`${abbrEditor.key ?? ''}|${abbrEditor.nonce}`} {...FADE} transition={{ duration: DURATION.fast, ease: EASE }} className="h-full min-h-0">
+              <motion.div key={`${abbrEditor.key ?? ''}|${abbrEditor.nonce}`} {...PANEL_SWAP} className="absolute inset-0">
               <AbbreviationEditor
                 abbrKey={abbrEditor.key}
                 full={abbrEditor.key ? abbreviations[abbrEditor.key]?.full ?? '' : ''}
@@ -5618,11 +5619,12 @@ for (const f of visibleFields) {
               />
               </motion.div>
             ) : (
-              <motion.div key="empty" {...FADE} transition={{ duration: DURATION.fast, ease: EASE }} className="h-full grid place-items-center p-6 text-center text-sm text-zinc-500">
+              <motion.div key="empty" {...PANEL_SWAP} className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-zinc-500">
                 Выберите сокращение или добавьте новое.
               </motion.div>
             )}
             </AnimatePresence>
+            </div>
           </div>
           </div>
         </div>
@@ -5635,17 +5637,16 @@ for (const f of visibleFields) {
       >
         <ModalHeader
           title="Заполните обязательные поля"
-          subtitle="Без них протокол не копируется и не сохраняется"
           onClose={() => setShowRequiredModal(false)}
         />
         <ModalBody>
-          <ul className="space-y-1">
+          <ul className={LIST_PANEL_CLASS}>
             {missingRequired.map(m => (
               <li key={m.id}>
                 <button
                   type="button"
                   onClick={() => { setShowRequiredModal(false); goToField(m.id); }}
-                  className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-zinc-200 hover:bg-white/10 transition-colors cursor-pointer"
+                  className={`${listRowClass()} cursor-pointer`}
                 >
                   <span className="text-red-400 font-semibold">*</span>
                   <span className="flex-1 min-w-0 truncate">{m.label}</span>
@@ -5677,40 +5678,32 @@ for (const f of visibleFields) {
           if (e.key === 'Enter') handleSaveWithInfo();
         }}
       >
-        <ModalHeader
-          title="Сохранить протокол"
-          subtitle="Имя файла — из ФИО и даты рождения"
-          onClose={() => setShowSaveModal(false)}
-        />
-        <ModalBody className="space-y-4">
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1.5">ФИО</label>
-            <input
-              autoFocus
-              type="text"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="Иванов Иван Иванович"
-              className={MODAL_INPUT_CLASS}
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1.5">Дата рождения</label>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={birthDate}
-              onChange={(e) => setBirthDate(maskDateInput(e.target.value))}
-              placeholder="ДД-ММ-ГГГГ"
-              maxLength={10}
-              className={`${MODAL_INPUT_CLASS} tabular-nums`}
-            />
-          </div>
+        <ModalHeader title="Сохранить протокол" onClose={() => setShowSaveModal(false)} />
+        {/* Имя файла — из ФИО и даты рождения. */}
+        <ModalBody className="space-y-2">
+          <input
+            autoFocus
+            type="text"
+            aria-label="ФИО"
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            placeholder="ФИО"
+            className={MODAL_INPUT_CLASS}
+          />
+          <input
+            type="text"
+            inputMode="numeric"
+            aria-label="Дата рождения"
+            value={birthDate}
+            onChange={(e) => setBirthDate(maskDateInput(e.target.value))}
+            placeholder="Дата рождения"
+            maxLength={10}
+            className={`${MODAL_INPUT_CLASS} tabular-nums`}
+          />
         </ModalBody>
         <ModalFooter>
           <ModalButton onClick={() => setShowSaveModal(false)}>Отмена</ModalButton>
           <ModalButton variant="primary" onClick={handleSaveWithInfo}>
-            <Download className="w-4 h-4" />
             Сохранить
           </ModalButton>
         </ModalFooter>

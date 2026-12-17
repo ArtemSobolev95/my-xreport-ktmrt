@@ -89,7 +89,7 @@ export default function Register() {
         <div className="space-y-2">
           <Link
             href="/login"
-            className="w-full h-10 inline-flex items-center justify-center rounded-lg text-sm font-medium bg-amber-400 text-zinc-950 hover:bg-amber-300 transition-colors"
+            className="w-full h-9 inline-flex items-center justify-center rounded-xl text-sm font-medium bg-amber-400 text-zinc-950 hover:bg-amber-300 transition-colors"
           >
             Перейти ко входу
           </Link>

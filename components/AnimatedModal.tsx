@@ -129,7 +129,7 @@ export function ModalHeader({
   onClose?: () => void;
 }) {
   return (
-    <div className="flex items-center gap-3 px-4 sm:px-6 py-4 border-b border-white/10 shrink-0">
+    <div className="flex items-center gap-3 px-4 sm:px-5 py-4 border-b border-white/10 shrink-0">
       <div className="flex-1 min-w-0">
         <h2 className="text-base font-semibold text-white truncate">{title}</h2>
         {subtitle && <p className="mt-0.5 text-sm text-zinc-400">{subtitle}</p>}
@@ -140,7 +140,7 @@ export function ModalHeader({
           type="button"
           onClick={onClose}
           aria-label="Закрыть"
-          className="w-8 h-8 -mr-2 shrink-0 flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+          className="w-8 h-8 -mr-2 shrink-0 flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -150,13 +150,13 @@ export function ModalHeader({
 }
 
 export function ModalBody({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <div className={`px-4 sm:px-6 py-5 overflow-y-auto ${className}`}>{children}</div>;
+  return <div className={`px-4 sm:px-5 py-4 overflow-y-auto ${className}`}>{children}</div>;
 }
 
 // Нижний ряд кнопок — справа, главная кнопка последней.
 export function ModalFooter({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
-    <div className={`flex flex-wrap items-center justify-end gap-2 px-4 sm:px-6 py-4 border-t border-white/10 shrink-0 ${className}`}>
+    <div className={`flex flex-wrap items-center justify-end gap-2 px-4 sm:px-5 py-3 border-t border-white/10 shrink-0 ${className}`}>
       {children}
     </div>
   );
@@ -169,8 +169,7 @@ const BUTTON_VARIANT_CLASS: Record<ModalButtonVariant, string> = {
   danger: 'bg-red-500 text-white hover:bg-red-400',
 };
 
-// Кнопки модалок — тот же размер и стиль, что у кнопок билдера (h-9,
-// rounded-lg): главная залита акцентом, опасная — красным сразу, а не
+// Кнопки модалок — главные кнопки приложения (h-9, rounded-xl): главная залита акцентом, опасная — красным сразу, а не
 // только при наведении.
 export function ModalButton({
   variant = 'secondary',
@@ -181,12 +180,60 @@ export function ModalButton({
     <button
       type="button"
       {...props}
-      className={`h-9 px-4 inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg text-sm font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none ${BUTTON_VARIANT_CLASS[variant]} ${className}`}
+      className={`h-9 px-4 inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl text-sm font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none ${BUTTON_VARIANT_CLASS[variant]} ${className}`}
     />
   );
 }
 
-// Поле ввода в модалках — единый вид (раньше в каждой модалке свой
-// padding/скругление).
+// ====================== Общий стиль окон и попапов ======================
+// Эталон — окно «Автокоррекции» (pages/filler.tsx, AbbreviationEditor) и
+// выпадающий список вариантов при вводе сокращения. Строка — 32px,
+// скругление rounded-xl, без рамок; подписи полей — только где без них
+// непонятно; «добавить» — текстовой строкой в конце списка, без «+».
+//
+// Правила для всего приложения:
+// - размеры: 32px (h-8) — поля, строки, кнопки панелей; 36px (h-9) — главные
+//   кнопки окон и форм. Скругление по размеру: 32–36px — rounded-xl,
+//   24–28px (кнопки-иконки, плашки названий) — rounded-lg, мельче — rounded-md;
+//   окна и карточки — rounded-2xl/3xl;
+// - цвет: янтарный — выбранное значение (включённая функция, выбранный
+//   вариант) и главная кнопка; серый bg-white/10 — то, что открыто или под
+//   курсором/фокусом. Исключение — заголовки разделов протокола;
+// - удаление: × при наведении — строки списков; корзина — поля и разделы
+//   протокола, карточки групп; текстовая «Удалить» — в нижней панели окна;
+// - шрифт: 14px (text-sm) и 12px (text-xs), без заглавных с разрядкой
+//   (кроме переключателя «ЗАГЛАВНЫЕ» для названий полей);
+// - наведение: кнопки — bg-white/10, строки на подложке — bg-white/5;
+// - иконки lucide — толщина линии по умолчанию (2);
+// - отступы окна — px-4 sm:px-5.
+
+// Поле ввода: без рамки, мягкий фон, в фокусе — как выделенная строка.
 export const MODAL_INPUT_CLASS =
-  'w-full h-10 bg-white/5 border border-white/10 rounded-xl px-3.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/20 transition-colors';
+  'w-full h-8 px-3 rounded-xl border-0 bg-white/[0.06] hover:bg-white/[0.08] focus:bg-white/10 text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-colors';
+
+// Подложка списка и его строки (выбранная — bg-white/10, полужирная).
+export const LIST_PANEL_CLASS = 'rounded-xl bg-white/[0.04] p-1';
+export const listRowClass = (active = false) =>
+  `w-full min-h-8 px-3 py-1.5 flex items-center gap-2 rounded-xl text-left text-sm leading-5 transition-colors ${
+    active ? 'bg-white/10 text-white font-medium' : 'text-zinc-300 hover:bg-white/5 hover:text-white'
+  }`;
+// «Добавить …» — последней строкой списка.
+export const ADD_ROW_CLASS =
+  'w-full h-8 px-3 rounded-xl text-left text-sm text-zinc-500 hover:bg-white/10 hover:text-white transition-colors cursor-pointer';
+// Кнопка действия строки (× удалить), видна при наведении на строку
+// с классом group/row.
+export const ROW_ACTION_CLASS =
+  'w-6 h-6 shrink-0 flex items-center justify-center rounded-lg text-zinc-500 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 pointer-coarse:opacity-100 hover:text-red-400 hover:bg-white/10 transition-[opacity,color,background-color] cursor-pointer';
+
+// Переключатели-«чипы» (модальность, сторона).
+export const chipClass = (active: boolean) =>
+  `h-8 px-3 inline-flex items-center rounded-xl text-sm transition-colors cursor-pointer ${
+    active ? 'bg-amber-400/10 text-amber-400 font-medium' : 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.08] hover:text-white'
+  }`;
+
+// Всплывающие списки и меню — как выбор варианта сокращения.
+export const POPOVER_CLASS = 'rounded-xl bg-zinc-900/90 backdrop-blur-md shadow-xl p-1';
+export const popoverRowClass = (highlight = false) =>
+  `w-full flex items-center gap-2 rounded-xl px-3 py-[6px] text-left text-sm cursor-pointer transition-colors ${
+    highlight ? 'bg-white/10' : 'hover:bg-white/10'
+  }`;

@@ -105,14 +105,14 @@ function PalettePicker() {
         <Palette size={18} />
       </button>
       {open && (
-        <div className="absolute right-0 top-full mt-2 z-50 w-48 p-1 rounded-2xl border border-white/10 bg-zinc-900 shadow-xl">
+        <div className="absolute right-0 top-full mt-2 z-50 w-48 rounded-xl bg-zinc-900/90 backdrop-blur-md shadow-xl p-1">
           {PALETTES.map((p) => (
             <button
               key={p.id}
               type="button"
               tabIndex={-1}
               onClick={() => choose(p.id)}
-              className="flex w-full items-center gap-3 px-3 py-2 rounded-xl text-sm text-zinc-200 hover:bg-white/5 transition-colors cursor-pointer"
+              className={`flex w-full items-center gap-3 px-3 py-[6px] rounded-xl text-sm hover:bg-white/10 transition-colors cursor-pointer ${current === p.id ? 'text-amber-400' : 'text-zinc-200'}`}
             >
               <span className="w-4 h-4 rounded-full shrink-0" style={{ background: p.swatch }} />
               <span className="flex-1 text-left">{p.label}</span>

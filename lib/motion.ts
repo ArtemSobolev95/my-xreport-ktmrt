@@ -35,6 +35,15 @@ export const FADE = {
   transition: { duration: DURATION.base, ease: EASE },
 } as const;
 
+// Смена содержимого панели на месте (редактор сокращения): только
+// прозрачность, без сдвига. Старое гаснет быстро, новое проявляется чуть
+// позже — два содержимых почти не просвечивают друг через друга.
+export const PANEL_SWAP = {
+  initial: { opacity: 0 },
+  animate: { opacity: 1, transition: { duration: DURATION.base, ease: EASE, delay: 0.06 } },
+  exit: { opacity: 0, transition: { duration: 0.1, ease: EASE } },
+} as const;
+
 export const COLLAPSE = {
   initial: { height: 0, opacity: 0 },
   animate: { height: 'auto', opacity: 1 },

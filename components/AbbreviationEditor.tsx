@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ChevronDown, ChevronLeft, X } from 'lucide-react';
-import { MODAL_INPUT_CLASS, ModalButton } from './AnimatedModal';
+import { ModalButton } from './AnimatedModal';
 import CollapseRow from './CollapseRow';
 import { COLLAPSE, DURATION, EASE, FADE } from '../lib/motion';
 import { cleanPhrase, joinPhrases, splitPhrases } from '../lib/abbreviationVariants';
@@ -34,7 +34,11 @@ interface Props {
 
 interface Row { id: number; text: string }
 
-const LABEL_CLASS = 'block mb-1.5 text-xs text-zinc-500';
+// Поля — в стиле выпадающего списка вариантов при вводе сокращения
+// (pages/filler.tsx, variantSelector): без рамок, rounded-xl, строка 32px,
+// активная — на bg-white/10.
+const FIELD_CLASS = 'w-full h-8 px-3 rounded-xl border-0 text-sm text-white focus:outline-none transition-colors';
+const FIELD_TONE = 'bg-white/[0.06] hover:bg-white/[0.08] focus:bg-white/10';
 
 export default function AbbreviationEditor({
   abbrKey, full, category, categories, findDuplicate, onSave, onDelete, onClose, onDirtyChange,
@@ -110,7 +114,7 @@ export default function AbbreviationEditor({
 
   return (
     <div className="h-full flex flex-col" onKeyDown={onFormKeyDown}>
-      <div className="flex-1 min-h-0 overflow-y-auto p-4">
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5">
         {/* На телефоне панель — вместо списка: назад к нему. */}
         <button type="button" onClick={onClose} className="sm:hidden -ml-1 -mt-1 mb-3 inline-flex items-center gap-1 text-sm text-zinc-400 hover:text-white cursor-pointer">
           <ChevronLeft className="w-4 h-4" />
@@ -119,9 +123,9 @@ export default function AbbreviationEditor({
 
         <div className="flex items-start gap-3">
           <div className="flex-1 min-w-0">
-            <label className={LABEL_CLASS} htmlFor="abbr-key">Сокращение</label>
             <input
-              id="abbr-key"
+              aria-label="Сокращение"
+              data-abbr-key
               ref={keyRef}
               type="text"
               value={key}
@@ -129,11 +133,10 @@ export default function AbbreviationEditor({
               autoComplete="off"
               spellCheck={false}
               aria-invalid={!!keyError}
-              className={`${MODAL_INPUT_CLASS} h-9 font-medium ${keyError ? 'border-red-400/60! focus:border-red-400/80!' : ''}`}
+              className={`${FIELD_CLASS} font-medium ${keyError ? 'bg-red-500/15 ring-1 ring-inset ring-red-400/50' : FIELD_TONE}`}
             />
           </div>
           <div className="w-40 max-w-[45%] shrink-0">
-            <span className={LABEL_CLASS}>Группа</span>
             <GroupSelect value={group} options={categories} onChange={setGroup} />
           </div>
         </div>
@@ -145,12 +148,14 @@ export default function AbbreviationEditor({
           )}
         </AnimatePresence>
 
-        <div className="mt-4">
-          <span className={LABEL_CLASS}>{rows.length > 1 ? 'Варианты' : 'Фраза'}</span>
+        <div className="mt-2">
+          {/* Варианты — одной подложкой, как строки выпадающего списка
+              вариантов при вводе. */}
+          <div className="rounded-xl bg-white/[0.04] p-1">
           <AnimatePresence initial={false}>
             {rows.map(row => (
               <CollapseRow key={row.id}>
-                <div className="pb-2">
+                <div className="pb-0.5">
                   <PhraseInput
                     value={row.text}
                     inputRef={el => { if (el) rowRefs.current.set(row.id, el); else rowRefs.current.delete(row.id); }}
@@ -166,14 +171,15 @@ export default function AbbreviationEditor({
           <button
             type="button"
             onClick={() => addRow()}
-            className="inline-flex items-center gap-1 h-7 px-1 -ml-1 rounded-md text-xs text-zinc-500 hover:text-white transition-colors cursor-pointer"
+            className="w-full h-8 px-3 rounded-xl text-left text-sm text-zinc-500 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
           >
             Добавить вариант
           </button>
+          </div>
         </div>
       </div>
 
-      <div className="shrink-0 flex items-center gap-2 px-4 py-3 border-t border-white/10">
+      <div className="shrink-0 flex items-center gap-2 px-4 sm:px-5 py-3 border-t border-white/10">
         {onDelete && <ModalButton onClick={onDelete}>Удалить</ModalButton>}
         <span className="flex-1" />
         <AnimatePresence initial={false}>
@@ -206,12 +212,14 @@ function PhraseInput({ value, inputRef, onChange, onEnter, onBackspaceEmpty, onR
     const el = ref.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight + 2}px`;
+    el.style.height = `${el.scrollHeight}px`;
   }, [value]);
   return (
+    // Одна строка — 32px, как у остальных полей и строк окна.
     <div className="group/phrase relative">
       <textarea
         ref={el => { ref.current = el; inputRef(el); }}
+        aria-label="Фраза"
         rows={1}
         value={value}
         onChange={e => onChange(e.target.value)}
@@ -219,14 +227,14 @@ function PhraseInput({ value, inputRef, onChange, onEnter, onBackspaceEmpty, onR
           if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); onEnter(); }
           if (e.key === 'Backspace' && !value && onBackspaceEmpty) { e.preventDefault(); onBackspaceEmpty(); }
         }}
-        className={`${MODAL_INPUT_CLASS} h-auto py-2 leading-relaxed resize-none overflow-hidden ${onRemove ? 'pr-9' : ''}`}
+        className={`${FIELD_CLASS} h-auto py-1.5 leading-5 block resize-none overflow-hidden bg-transparent hover:bg-white/5 focus:bg-white/10 ${onRemove ? 'pr-8' : ''}`}
       />
       {onRemove && (
         <button
           type="button"
           onClick={onRemove}
           aria-label="Удалить вариант"
-          className="absolute right-1.5 top-1.5 w-7 h-7 flex items-center justify-center rounded-lg text-zinc-500 opacity-0 group-hover/phrase:opacity-100 group-focus-within/phrase:opacity-100 pointer-coarse:opacity-100 hover:text-red-400 hover:bg-white/10 transition-[opacity,color,background-color] cursor-pointer"
+          className="absolute right-1 top-1 w-6 h-6 flex items-center justify-center rounded-lg text-zinc-500 opacity-0 group-hover/phrase:opacity-100 group-focus-within/phrase:opacity-100 pointer-coarse:opacity-100 hover:text-red-400 hover:bg-white/10 transition-[opacity,color,background-color] cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -270,13 +278,14 @@ function GroupSelect({ value, options, onChange }: { value: string; options: str
       <button
         type="button"
         aria-haspopup="listbox"
+        aria-label={`Группа: ${value}`}
         aria-expanded={open}
         title={value}
         onClick={() => (open ? setOpen(false) : openList())}
         onKeyDown={onKeyDown}
         onBlur={() => setOpen(false)}
-        className={`w-full h-9 pl-3 pr-8 relative rounded-xl border text-left text-sm truncate transition-colors cursor-pointer focus:outline-none ${
-          open ? 'border-white/20 bg-white/10 text-white' : 'border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10 focus:border-white/20'
+        className={`w-full h-8 pl-3 pr-8 relative rounded-xl text-left text-sm truncate transition-colors cursor-pointer focus:outline-none ${
+          open ? 'bg-white/10 text-white' : 'bg-white/[0.06] text-zinc-200 hover:bg-white/[0.08] focus:bg-white/10'
         }`}
       >
         {value}
@@ -291,7 +300,7 @@ function GroupSelect({ value, options, onChange }: { value: string; options: str
             exit={{ opacity: 0 }}
             transition={{ duration: DURATION.fast, ease: EASE }}
             onMouseDown={e => e.preventDefault()}
-            className="absolute right-0 top-full mt-1 z-40 w-full max-h-56 overflow-y-auto rounded-xl bg-zinc-900 border border-white/10 shadow-2xl p-1"
+            className="absolute right-0 top-full mt-1 z-40 w-full max-h-56 overflow-y-auto rounded-xl bg-zinc-900/90 backdrop-blur-md shadow-xl p-1"
           >
             {items.map((opt, i) => (
               <li
@@ -301,7 +310,7 @@ function GroupSelect({ value, options, onChange }: { value: string; options: str
                 title={opt}
                 onMouseEnter={() => setHighlight(i)}
                 onClick={() => choose(i)}
-                className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm cursor-pointer ${i === highlight ? 'bg-white/10' : ''} ${opt === value ? 'text-amber-400' : 'text-zinc-200'}`}
+                className={`flex items-center gap-2 rounded-xl px-3 py-[6px] text-sm cursor-pointer ${i === highlight ? 'bg-white/10' : ''} ${opt === value ? 'text-amber-400' : 'text-zinc-200'}`}
               >
                 <span className="flex-1 min-w-0 truncate">{opt}</span>
                 {opt === value && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
